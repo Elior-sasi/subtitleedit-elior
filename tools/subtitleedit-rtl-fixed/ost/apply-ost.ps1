@@ -438,18 +438,23 @@ ReplaceSettingsAnchor "            InitializeLibMpv();`n            InitializeFf
                 InitializeFfmpeg();
             }
 '@
-ReplaceSettingsAnchor "        RefreshGridColumnsFromSettings();`n        if (AreVideoControlsUndocked)" @'
-        RefreshGridColumnsFromSettings();
+$start = $text.IndexOf($applySettingsSignature)
+$end = $text.IndexOf('        UpdateVideoOffsetStatus();', $start)
+if ($start -lt 0 -or $end -lt 0) { throw 'ApplySettings scope missing.' }
+$part = $text.Substring($start, $end - $start)
+# Scope the layout guard to ApplySettings; upstream may insert imported-column
+# handling between RefreshGridColumnsFromSettings and the undocking branch.
+$layoutNeedle = "        if (AreVideoControlsUndocked)`n        {"
+if (([regex]::Matches($part, [regex]::Escape($layoutNeedle))).Count -ne 1) { throw 'Player layout anchor changed.' }
+$part = $part.Replace($layoutNeedle, @'
         if (preserveCustomPlayer)
         {
             GetVideoPlayerControl()?.ApplyControlsLayout(Se.Settings.Video.ControlsItems);
         }
         else if (AreVideoControlsUndocked)
-'@
-$start = $text.IndexOf($applySettingsSignature)
-$end = $text.IndexOf('        UpdateVideoOffsetStatus();', $start)
-if ($start -lt 0 -or $end -lt 0) { throw 'ApplySettings scope missing.' }
-$part = $text.Substring($start, $end - $start)
+        {
+'@)
+
 $needle = "        if (vp != null)`n        {"
 if (([regex]::Matches($part, [regex]::Escape($needle))).Count -ne 1) { throw 'Player refresh anchor changed.' }
 $part = $part.Replace($needle, "        if (vp != null && !preserveCustomPlayer)`n        {")
