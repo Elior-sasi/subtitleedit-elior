@@ -118,6 +118,18 @@ skia_forward_right_edge = [
      skia_signature + skia_style + ', float? rightEdge = null)'),
 ] if skia_original else []
 
+# Beta 15+ shapes fallback-font segments in a helper. Carry the cached ink
+# accumulator through both callers so every font run contributes its real bounds.
+if '    private float ShapeSegments(' in skia_file.read_text(encoding='utf-8-sig'):
+    patch(skia_file, [
+        ('ShapeSegments(builder, segments, size, false, 0, out var any)',
+         'ShapeSegments(builder, segments, size, false, 0, shaped, out var any)'),
+        ('ShapeSegments(builder, SplitByTypeface(run.Text), size, run.RightToLeft, x, out var runAny)',
+         'ShapeSegments(builder, SplitByTypeface(run.Text), size, run.RightToLeft, x, shaped, out var runAny)'),
+        ('private float ShapeSegments(SKTextBlobBuilder builder, List<(string Text, SKTypeface Typeface)> segments, float size, bool rightToLeft, float x, out bool any)',
+         'private float ShapeSegments(SKTextBlobBuilder builder, List<(string Text, SKTypeface Typeface)> segments, float size, bool rightToLeft, float x, ShapedText shaped, out bool any)'),
+    ])
+
 patch(skia_file, [
     ('        public float Width;\n        public float Baseline;', '        public float Width;\n        public float InkLeft;\n        public float InkRight;\n        public float Baseline;'),
     ('\n        AppendRun(builder, font, result);', '\n        AppendRun(builder, font, result, shaped);'),
