@@ -25,10 +25,10 @@ Set-Content $speechPath $speech -Encoding utf8
 $path = 'src/ui/Features/Files/ImportPlainText/ImportPlainTextViewModel.cs'
 $text = (Get-Content $path -Raw).Replace("`r`n", "`n")
 $text = Exact $text "    private void MarkDirty()`n    {" "    private void MarkDirty()`n    {`n        CustomScriptInvalidate();"
-$text = Exact $text '    private void Ok()' '    private async Task Ok()'
+# Upstream already awaits preview flushing before remembering preferences.
+$text = Exact $text '    private async Task Ok()' '    private async Task Ok()'
 $needle = '        // Remember what was picked - reopening the dialog used to come back at "Auto" and the'
 $text = Exact $text $needle @'
-        await EnsurePreviewFlushedAsync();
         if (CustomScriptMode)
         {
             if (!CustomScriptCanImport)
