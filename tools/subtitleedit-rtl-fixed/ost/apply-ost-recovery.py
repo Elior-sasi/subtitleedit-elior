@@ -26,14 +26,14 @@ replace('''            if (_mainViewModel is not { } vm || !vm.HasChanges())
             {
                 return;
             }''')
-replace('                    SaveAutoBackup(subtitle, saveFormat);', '''                    if (SaveAutoBackup(subtitle, saveFormat, ost))
+replace('                    SaveAutoBackup(subtitle, saveFormat, now, subtitle.FileName, string.Empty);', '''                    if (SaveAutoBackup(subtitle, saveFormat, now, subtitle.FileName, string.Empty, ost))
                     {
                         _lastBackedUpOst = ost;
                     }''')
-start = text.index('    private static void SaveAutoBackup(')
+start = text.index('    internal static void SaveAutoBackup(')
 end = text.index('    public List<string> GetAutoBackupFiles()', start)
 save = text[start:end]
-text = text[:start] + save.replace('private static void SaveAutoBackup(Subtitle subtitle, SubtitleFormat saveFormat)', 'private static bool SaveAutoBackup(Subtitle subtitle, SubtitleFormat saveFormat, string? ost)').replace('return;', 'return false;') + text[end:]
+text = text[:start] + save.replace('internal static void SaveAutoBackup(Subtitle subtitle, SubtitleFormat saveFormat, DateTime now, string? sourceFileName, string suffix)', 'internal static bool SaveAutoBackup(Subtitle subtitle, SubtitleFormat saveFormat, DateTime now, string? sourceFileName, string suffix, string? ost = null)').replace('return;', 'return false;') + text[end:]
 replace('''        try
         {
             File.WriteAllText(fileName, text);
