@@ -51,7 +51,7 @@ Root: HKCU; Subkey: "Software\SubtitleEditElior\Capabilities\FileAssociations"; 
 Root: HKCU; Subkey: "Software\SubtitleEditElior\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ssa"; ValueData: "Elior.SubtitleEdit.SSA"
 Root: HKCU; Subkey: "Software\SubtitleEditElior\Capabilities\FileAssociations"; ValueType: string; ValueName: ".vtt"; ValueData: "Elior.SubtitleEdit.VTT"
 ; Keep the legacy ProgID working for existing protected Windows UserChoice selections.
-; Never rewrite UserChoice or extension defaults; new selections use the format-specific IDs.
+; Preserve protected UserChoice and third-party defaults.
 Root: HKCU; Subkey: "Software\Classes\Elior.SubtitleEdit.Subtitle"; ValueType: string; ValueData: "Subtitle file — Elior"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Elior.SubtitleEdit.Subtitle"; ValueType: string; ValueName: "AppUserModelID"; ValueData: "Elior.SubtitleEdit.Hebrew"
 Root: HKCU; Subkey: "Software\Classes\Elior.SubtitleEdit.Subtitle\DefaultIcon"; ValueType: string; ValueData: "{app}\SubtitleEdit.exe,0"
@@ -138,7 +138,7 @@ Root: HKCU; Subkey: "Software\Classes\AppUserModelId\Elior.SubtitleEdit.Hebrew";
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\Elior.SubtitleEdit.Hebrew"; ValueType: string; ValueName: "RelaunchDisplayNameResource"; ValueData: "SubKit"
 
 [Run]
-Filename: "ms-settings:defaultapps?registeredAppUser=SubtitleEditElior"; Description: "פתח את הגדרות Windows להפעלת אייקונים נפרדים לכתוביות"; Flags: shellexec postinstall skipifsilent unchecked; Check: HasLegacySubtitleChoice
+Filename: "ms-settings:defaultapps?registeredAppUser=SubtitleEditElior"; Description: "פתח את הגדרות Windows להפעלת אייקונים נפרדים לכתוביות"; Flags: shellexec postinstall skipifsilent; Check: HasLegacySubtitleChoice
 Filename: "{app}\SubtitleEdit.exe"; Description: "פתח את הגרסה שלנו"; Flags: nowait postinstall skipifsilent
 
 [Code]
@@ -182,10 +182,16 @@ begin
   begin
     Extension := SubtitleType(Index);
     Key := 'Software\Classes\' + Extension;
-    if not RegKeyExists(HKCU, SubtitleChoiceKey(Extension)) and
-       RegQueryStringValue(HKCU, Key, '', Association) and
-       (CompareText(Association, 'Elior.SubtitleEdit.Subtitle') = 0) then
+    if not RegKeyExists(HKCU, SubtitleChoiceKey(Extension)) then
+    begin
+      if RegQueryStringValue(HKCU, Key, '', Association) then
+      begin
+        if CompareText(Association, 'Elior.SubtitleEdit.Subtitle') <> 0 then Continue;
+      end
+      else if RegValueExists(HKLM, Key, '') then Continue;
+
       RegWriteStringValue(HKCU, Key, '', 'Elior.SubtitleEdit.' + Uppercase(Copy(Extension, 2, Length(Extension) - 1)));
+    end;
   end;
 end;
 

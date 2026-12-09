@@ -299,6 +299,7 @@ jobs:
         run: |
           $brandIcons = (Resolve-Path '../custom/tools/subtitleedit-rtl-fixed/installer/file-icons').Path
           Copy-Item (Join-Path $brandIcons 'SubKit.ico') 'src/ui/SE.ico' -Force
+          Copy-Item (Join-Path $brandIcons 'SubKit.ico') 'src/ui/Assets/se.ico' -Force
           foreach ($ext in @('srt', 'ass', 'ssa', 'vtt', 'dfxp', 'sbv', 'smi', 'stl', 'sub', 'ttml', 'txt')) {
             Copy-Item (Join-Path $brandIcons "$ext.ico") "src/ui/Assets/FileTypes/$ext.ico" -Force
           }
