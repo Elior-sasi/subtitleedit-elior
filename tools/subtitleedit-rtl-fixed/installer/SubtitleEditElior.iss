@@ -88,11 +88,51 @@ Root: HKCU; Subkey: "Software\Classes\AppUserModelId\Elior.SubtitleEdit.Hebrew";
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\Elior.SubtitleEdit.Hebrew"; ValueType: string; ValueName: "RelaunchDisplayNameResource"; ValueData: "Subtitle Edit — אליאור"
 
 [Run]
+Filename: "ms-settings:defaultapps?registeredAppUser=SubtitleEditElior"; Description: "פתח את הגדרות Windows להפעלת אייקונים נפרדים לכתוביות"; Flags: shellexec postinstall skipifsilent unchecked; Check: HasLegacySubtitleChoice
 Filename: "{app}\SubtitleEdit.exe"; Description: "פתח את הגרסה שלנו"; Flags: nowait postinstall skipifsilent
 
 [Code]
 var
   SourcePage: TInputDirWizardPage;
+function SubtitleType(Index: Integer): String;
+begin
+  case Index of
+    0: Result := '.srt';
+    1: Result := '.ass';
+    2: Result := '.ssa';
+    3: Result := '.vtt';
+  end;
+end;
+
+function SubtitleChoiceKey(Extension: String): String;
+begin
+  Result := 'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\' + Extension + '\UserChoice';
+end;
+
+function HasLegacySubtitleChoice: Boolean;
+var Index: Integer; Association: String;
+begin
+  Result := False;
+  for Index := 0 to 3 do
+    if RegQueryStringValue(HKCU, SubtitleChoiceKey(SubtitleType(Index)), 'ProgId', Association) and
+       (CompareText(Association, 'Elior.SubtitleEdit.Subtitle') = 0) then
+      Result := True;
+end;
+
+procedure MigrateSubtitleTypes;
+var Index: Integer; Extension, Key, Association: String;
+begin
+  for Index := 0 to 3 do
+  begin
+    Extension := SubtitleType(Index);
+    Key := 'Software\Classes\' + Extension;
+    if not RegKeyExists(HKCU, SubtitleChoiceKey(Extension)) and
+       RegQueryStringValue(HKCU, Key, '', Association) and
+       (CompareText(Association, 'Elior.SubtitleEdit.Subtitle') = 0) then
+      RegWriteStringValue(HKCU, Key, '', 'Elior.SubtitleEdit.' + Uppercase(Copy(Extension, 2, 3)));
+  end;
+end;
+
 function CanRegisterOstProjectType: Boolean;
 begin
   Result := not RegValueExists(HKCU, 'Software\Classes\.ostproject', '') and
@@ -100,8 +140,17 @@ begin
     not RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.ostproject\UserChoice');
 end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var Association: String;
+var Association, Extension, Key: String; Index: Integer;
 begin
+  if CurUninstallStep = usUninstall then
+    for Index := 0 to 3 do
+    begin
+      Extension := SubtitleType(Index);
+      Key := 'Software\Classes\' + Extension;
+      if RegQueryStringValue(HKCU, Key, '', Association) and
+         (CompareText(Association, 'Elior.SubtitleEdit.' + Uppercase(Copy(Extension, 2, 3))) = 0) then
+        RegDeleteValue(HKCU, Key, '');
+    end;
   if (CurUninstallStep = usUninstall) and
      RegQueryStringValue(HKCU, 'Software\Classes\.ostproject', '', Association) and
      (Association = 'Elior.SubtitleEdit.OSTProject') then
@@ -150,6 +199,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var Source, Target, Settings: String;
 begin
   if CurStep <> ssPostInstall then Exit;
+  MigrateSubtitleTypes;
   Source := SourcePage.Values[0];
   Target := ExpandConstant('{userappdata}\Subtitle Edit Elior');
   ForceDirectories(Target);
