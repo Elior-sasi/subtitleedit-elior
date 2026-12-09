@@ -180,4 +180,34 @@ public partial class OstTableTests
         }
         finally { window.Close(); }
     }
+
+    [AvaloniaFact]
+    public void HebrewLineLengthRowReadsCaptionThenNumbersFromTheRight()
+    {
+        var language = Nikse.SubtitleEdit.Logic.Config.Se.Language.Main;
+        var previous = language.SingleLineLength;
+        language.SingleLineLength = "אורך שורה: ";
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+        try
+        {
+            Nikse.SubtitleEdit.Logic.SubtitleTextInfoHelper.FillLineLengthPanel(panel, new List<string> { "שלום עולם", "abc" }, false, 42);
+            var window = ShowInLeftToRightWindow(panel);
+            try
+            {
+                var blocks = panel.Children.OfType<TextBlock>().ToList();
+                var caption = blocks.First(b => b.Text == "אורך שורה: ");
+                var first = blocks.First(b => b.Text != caption.Text && b.Text != "/");
+                Assert.Equal(FlowDirection.RightToLeft, panel.FlowDirection);
+                Assert.Equal(FlowDirection.LeftToRight, window.FlowDirection);
+                var captionLeft = caption.TranslatePoint(new Point(0, 0), window)!.Value.X;
+                var firstLeft = first.TranslatePoint(new Point(0, 0), window)!.Value.X;
+                var firstRight = first.TranslatePoint(new Point(first.Bounds.Width, 0), window)!.Value.X;
+                var captionX = Math.Min(captionLeft, caption.TranslatePoint(new Point(caption.Bounds.Width, 0), window)!.Value.X);
+                Assert.True(Math.Max(firstLeft, firstRight) <= captionX + 0.5, "The first line length must be left of the Hebrew caption.");
+                Assert.InRange(panel.Bounds.Left, -0.5, 0.5);
+            }
+            finally { window.Close(); }
+        }
+        finally { language.SingleLineLength = previous; }
+    }
 }

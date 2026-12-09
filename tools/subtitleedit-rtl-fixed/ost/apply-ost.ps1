@@ -492,6 +492,17 @@ Copy-Item "$source/EpisodeContextDiscovery.cs" 'src/ui/Features/Main/MainHelpers
 Copy-Item "$source/MainViewModel.EpisodeDiscovery.cs" 'src/ui/Features/Main/MainViewModel.EpisodeDiscovery.cs' -Force
 Copy-Item "$source/EpisodeDiscoveryTests.cs" 'tests/UI/Features/Main/EpisodeDiscoveryTests.cs' -Force
 
+# The editor's line-length row is a caption followed by numbers in separate text blocks. With a
+# Hebrew caption the row reads right to left inside its own bounds ("אורך שורה: 27 / 30"); the
+# editor layout around it keeps its physical direction.
+$path = 'src/ui/Logic/SubtitleTextInfoHelper.cs'
+$text = Get-Content $path -Raw
+$needle = "            SetLabel(children, ref index, `"/ ...`", null);`n        }`n    }`n"
+if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'Line length row anchor changed.' }
+$extra = "            SetLabel(children, ref index, `"/ ...`", null);`n        }`n`n        if (Nikse.SubtitleEdit.Features.Main.MainHelpers.ContentTextDirection.HasRightToLeftLetter(Se.Language.Main.SingleLineLength))`n        {`n            panel.FlowDirection = FlowDirection.RightToLeft;`n        }`n    }`n"
+$text = $text.Replace($needle, $extra)
+Set-Content $path $text -Encoding utf8
+
 # Resolve each message and optional hint independently. Keep the window and button row LTR.
 $path = 'src/ui/Features/Shared/MessageBox.cs'
 $text = Get-Content $path -Raw
