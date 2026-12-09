@@ -297,6 +297,11 @@ jobs:
         shell: pwsh
         working-directory: subtitleedit
         run: |
+          $brandIcons = (Resolve-Path '../custom/tools/subtitleedit-rtl-fixed/installer/file-icons').Path
+          Copy-Item (Join-Path $brandIcons 'SubKit.ico') 'src/ui/SE.ico' -Force
+          foreach ($ext in @('srt', 'ass', 'ssa', 'vtt', 'dfxp', 'sbv', 'smi', 'stl', 'sub', 'ttml', 'txt')) {
+            Copy-Item (Join-Path $brandIcons "$ext.ico") "src/ui/Assets/FileTypes/$ext.ico" -Force
+          }
           dotnet publish src/ui/UI.csproj -c Release -r win-x64 --self-contained true `
             -p:PublishSingleFile=true `
             -p:DebugSymbols=false `

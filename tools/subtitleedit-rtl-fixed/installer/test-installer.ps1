@@ -17,6 +17,13 @@ function Install {
 # Simulate legacy Open With registrations and an unrelated extension default.
 # Protected UserChoice values are observed, never synthesized or rewritten.
 $formats = @{
+    dfxp = 'DFXP subtitle file'
+    sbv = 'YouTube SBV subtitle file'
+    smi = 'SAMI subtitle file'
+    stl = 'STL subtitle file'
+    sub = 'SUB subtitle file'
+    ttml = 'TTML subtitle file'
+    txt = 'Plain text (SubKit)'
     srt = 'SubRip subtitle file'
     ass = 'Advanced SubStation Alpha subtitle file'
     ssa = 'SubStation Alpha subtitle file'
@@ -69,8 +76,8 @@ function Test-FileAssociations($expectedOstAssociation) {
     if ((Get-Item 'HKCU:/Software/Classes/.ostproject').GetValue('') -ne $expectedOstAssociation) { throw 'Unexpected OST project association.' }
     if (Test-Path "$ost/shell/open/command") { throw 'OST project should not launch the subtitle editor directly.' }
     $iconHashes += Test-TypeIcon $ost 'ost'
-    if (@($iconHashes | Select-Object -Unique).Count -ne 5) { throw 'Formats are sharing icon assets.' }
-    Write-Host 'Distinct SRT, ASS, SSA, VTT and OST file types and icon assets verified. Existing subtitle defaults were preserved.'
+    if (@($iconHashes | Select-Object -Unique).Count -ne 12) { throw 'Formats are sharing icon assets.' }
+    Write-Host 'Distinct file types and icon assets verified. Existing subtitle defaults were preserved.'
 }
 Install
 Test-FileAssociations 'Elior.SubtitleEdit.OSTProject'
@@ -84,7 +91,7 @@ $prog = Get-ItemProperty 'HKCU:/Software/Classes/Elior.SubtitleEdit.Subtitle'
 if ($prog.AppUserModelID -ne 'Elior.SubtitleEdit.Hebrew') { throw 'Shell identity missing.' }
 $shell = New-Object -ComObject WScript.Shell
 $linkRoots = @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('CommonPrograms')) | Select-Object -Unique
-$links = @($linkRoots | ForEach-Object { Get-ChildItem -LiteralPath $_ -Filter '*.lnk' -Recurse -File -ErrorAction SilentlyContinue } | Where-Object { $_.Name -like '*Subtitle Edit*' })
+$links = @($linkRoots | ForEach-Object { Get-ChildItem -LiteralPath $_ -Filter '*.lnk' -Recurse -File -ErrorAction SilentlyContinue } | Where-Object { $_.Name -eq 'SubKit.lnk' })
 $shortcutFound = $false
 foreach ($link in $links) {
     $destination = $shell.CreateShortcut($link.FullName).TargetPath
