@@ -210,4 +210,31 @@ public partial class OstTableTests
         }
         finally { language.SingleLineLength = previous; }
     }
+
+    [AvaloniaFact]
+    public void OverflowingRightToLeftLineKeepsItsBeginningVisible()
+    {
+        // Clip display mode in a narrow window or at a larger UI scale.
+        const string text = "לחץ Ctrl+Shift+S כדי לשמור את הקובץ עכשיו.";
+        var block = new TextBlock { Text = text, FlowDirection = FlowDirection.RightToLeft, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.None, Width = 150 };
+        var latin = new TextBlock { Text = "Press Ctrl+Shift+S to save the file right now.", TextWrapping = TextWrapping.NoWrap, Width = 150 };
+        var window = ShowInLeftToRightWindow(block);
+        ((StackPanel)window.Content!).Children.Add(latin);
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        try
+        {
+            Assert.NotSame(TextTrimming.None, block.TextTrimming);
+            var line = block.TextLayout.TextLines[0];
+            Assert.True(line.WidthIncludingTrailingWhitespace <= 150.5, "The line must be cut to the block width.");
+            var start = block.TextLayout.HitTestTextRange(0, 3).First();
+            Assert.InRange(start.X, -0.5, 150.5);
+            Assert.DoesNotContain('\u2026', VisualOrder(block.TextLayout, text));
+            Assert.Same(TextTrimming.None, latin.TextTrimming);
+
+            block.FlowDirection = FlowDirection.LeftToRight;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(TextTrimming.None, block.TextTrimming);
+        }
+        finally { window.Close(); }
+    }
 }

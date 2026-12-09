@@ -48,6 +48,36 @@ internal static class ContentTextDirection
         TextPresenter.TextProperty.Changed.AddClassHandler<TextPresenter>((presenter, _) => Apply(presenter));
         Control.LoadedEvent.AddClassHandler<TextBlock>((block, _) => Apply(block), RoutingStrategies.Direct);
         Control.LoadedEvent.AddClassHandler<TextPresenter>((presenter, _) => Apply(presenter), RoutingStrategies.Direct);
+
+        Visual.FlowDirectionProperty.Changed.AddClassHandler<TextBlock>((block, _) => ApplyClip(block));
+        TextBlock.TextTrimmingProperty.Changed.AddClassHandler<TextBlock>((block, _) => ApplyClip(block));
+        TextBlock.TextWrappingProperty.Changed.AddClassHandler<TextBlock>((block, _) => ApplyClip(block));
+        Control.LoadedEvent.AddClassHandler<TextBlock>((block, _) => ApplyClip(block), RoutingStrategies.Direct);
+    }
+
+    /// <summary>
+    /// A right-to-left line that does not fit (narrow window, larger UI scale) is clipped at its
+    /// end, so its beginning stays visible. Avalonia anchors every overflowing line at offset 0,
+    /// which for right-to-left text hid the start of the sentence and showed its end. Only
+    /// unwrapped, untrimmed right-to-left blocks are affected; text that fits is drawn as before
+    /// and no ellipsis is added.
+    /// </summary>
+    private static void ApplyClip(TextBlock block)
+    {
+        var clipsRightToLeft = block.FlowDirection == FlowDirection.RightToLeft && block.TextWrapping == TextWrapping.NoWrap;
+        if (clipsRightToLeft && ReferenceEquals(block.TextTrimming, TextTrimming.None))
+            block.TextTrimming = ClipAtEndTrimming.Instance;
+        else if (!clipsRightToLeft && block.TextTrimming is ClipAtEndTrimming)
+            block.TextTrimming = TextTrimming.None;
+    }
+
+    internal sealed class ClipAtEndTrimming : TextTrimming
+    {
+        internal static readonly ClipAtEndTrimming Instance = new();
+        // A zero-width collapse symbol: the line is cut at its logical end without an ellipsis.
+        public override TextCollapsingProperties CreateCollapsingProperties(TextCollapsingCreateInfo createInfo)
+            => new TextTrailingCharacterEllipsis("\u200B", createInfo.Width, createInfo.TextRunProperties, createInfo.FlowDirection);
+        public override string ToString() => "ClipAtEnd";
     }
 
     /// <summary>True when the neutral paragraph end is active for all text layout in this process.</summary>
