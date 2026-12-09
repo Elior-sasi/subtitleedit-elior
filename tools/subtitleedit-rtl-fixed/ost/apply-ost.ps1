@@ -488,3 +488,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Native translation guide integration failed.' 
 Copy-Item "$source/EpisodeContextDiscovery.cs" 'src/ui/Features/Main/MainHelpers/EpisodeContextDiscovery.cs' -Force
 Copy-Item "$source/MainViewModel.EpisodeDiscovery.cs" 'src/ui/Features/Main/MainViewModel.EpisodeDiscovery.cs' -Force
 Copy-Item "$source/EpisodeDiscoveryTests.cs" 'tests/UI/Features/Main/EpisodeDiscoveryTests.cs' -Force
+
+# Resolve each message and optional hint independently. Keep the window and button row LTR.
+$path = 'src/ui/Features/Shared/MessageBox.cs'
+$text = Get-Content $path -Raw
+$direction = 'global::Nikse.SubtitleEdit.Logic.ValueConverters.TextToFlowDirectionConverter.GetFlowDirection'
+foreach ($pair in @(
+    @{ Anchor = '            Text = message,'; Extra = "            FlowDirection = $direction(message)," },
+    @{ Anchor = '            var hintBlock = EditorChrome.MakeHint(hint, 12);'; Extra = "            hintBlock.FlowDirection = $direction(hint);" }
+)) {
+    if ([regex]::Matches($text, [regex]::Escape($pair.Anchor)).Count -ne 1) { throw "Shared message direction anchor changed: $($pair.Anchor)" }
+    $text = $text.Replace($pair.Anchor, $pair.Anchor + [Environment]::NewLine + $pair.Extra)
+}
+Set-Content $path $text -Encoding utf8
