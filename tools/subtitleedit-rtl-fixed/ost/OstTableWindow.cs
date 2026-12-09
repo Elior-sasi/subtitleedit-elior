@@ -57,6 +57,59 @@ namespace Nikse.SubtitleEdit.Features.Tools.OstTable
         public List<OstEntry> Entries      { get; set; } = new();
     }
 
+    internal sealed class OstSeriesEpisode
+    {
+        private static readonly Regex EpisodeName = new(
+            @"^(?<series>.+?)[\s._-]+(?:s(?<season>\d{1,3})[\s._-]*e(?<episode>\d{1,3})|עונה[\s._-]*(?<season>\d{1,3})[\s._-]*פרק[\s._-]*(?<episode>\d{1,3})|(?<season>[1-9])(?<episode>\d{2}))(?=$|[\s._-])",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private readonly string _titlePath;
+        internal string Season { get; }
+        internal string Episode { get; }
+
+        private OstSeriesEpisode(string titlePath, int season, int episode)
+        {
+            _titlePath = titlePath;
+            Season = season.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Episode = episode.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        internal static OstSeriesEpisode? Identify(string sourceName, string subtitleFile, string profileDirectory)
+        {
+            var match = EpisodeName.Match(sourceName);
+            if (!match.Success || !int.TryParse(match.Groups["season"].Value, out var season) ||
+                !int.TryParse(match.Groups["episode"].Value, out var episode) || season < 1 || episode < 1)
+                return null;
+
+            var series = Regex.Replace(match.Groups["series"].Value, @"[\s._-]+", " ").Trim().ToUpperInvariant();
+            if (series.Length == 0 || string.IsNullOrWhiteSpace(subtitleFile))
+                return null;
+            var folder = Path.GetDirectoryName(Path.GetFullPath(subtitleFile)) ?? "";
+            if (OperatingSystem.IsWindows())
+                folder = folder.ToUpperInvariant();
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                Encoding.UTF8.GetBytes(folder + "\n" + series)));
+            return new OstSeriesEpisode(Path.Combine(profileDirectory, hash + ".txt"), season, episode);
+        }
+
+        internal string ReadTitle() => File.Exists(_titlePath) ? File.ReadAllText(_titlePath).Trim() : "";
+
+        internal void RememberTitle(string title)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_titlePath)!);
+            var temporary = _titlePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temporary, title);
+                File.Move(temporary, _titlePath, true);
+            }
+            finally
+            {
+                File.Delete(temporary);
+            }
+        }
+    }
+
     public class OstItemVm : INotifyPropertyChanged
     {
         public Guid? SourceId { get; set; }
@@ -96,6 +149,8 @@ namespace Nikse.SubtitleEdit.Features.Tools.OstTable
         private readonly ObservableCollection<OstItemVm>  _ostItems  = new();
         private readonly bool   _isDark;
         private string _subtitleFile;
+        private readonly string _sourceName;
+        private string _lastSeriesTitle = "";
         private readonly string _sessionId = Guid.NewGuid().ToString("N");
         private bool _includeNotes;
         private bool _isDirty;
@@ -123,6 +178,7 @@ namespace Nikse.SubtitleEdit.Features.Tools.OstTable
             _allEntries    = entries;
             _isDark        = isDark;
             _subtitleFile  = subtitleFile;
+            _sourceName = baseName;
 
             // Theme colors matching SE v5
             if (isDark)
@@ -155,6 +211,8 @@ namespace Nikse.SubtitleEdit.Features.Tools.OstTable
             BuildUI();
 
             _txtTitle.Text = baseName;
+            ApplySeriesDefaults();
+            _lastSeriesTitle = _txtTitle.Text?.Trim() ?? "";
             PopulateSubGrid();
             _isDirty = false;
             TryAutoLoad();
@@ -299,6 +357,44 @@ namespace Nikse.SubtitleEdit.Features.Tools.OstTable
             catch { return null; }
         }
 
+        private OstSeriesEpisode? IdentifySeries() => OstSeriesEpisode.Identify(_sourceName, _subtitleFile,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "Subtitle Edit", "OSTPlugin", "SeriesTitles"));
+
+        private void ApplySeriesDefaults()
+        {
+            try
+            {
+                var series = IdentifySeries();
+                var title = series?.ReadTitle();
+                if (series == null || string.IsNullOrWhiteSpace(title))
+                    return;
+                SetDetails(title, series.Season, series.Episode);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // Series suggestions are optional. The OST project remains usable.
+            }
+        }
+
+        private void RememberSeriesTitle(string title)
+        {
+            if (title.Length == 0 || title == _lastSeriesTitle)
+                return;
+            try
+            {
+                var series = IdentifySeries();
+                if (series == null)
+                    return;
+                series.RememberTitle(title);
+                _lastSeriesTitle = title;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // Keep the successfully saved project or export if the suggestion cannot be stored.
+            }
+        }
+
         private void TryAutoLoad()
         {
             string? path = GetSidecarPath();
@@ -332,8 +428,10 @@ namespace Nikse.SubtitleEdit.Features.Tools.OstTable
             try
             {
                 string temporary = path + ".tmp";
-                File.WriteAllText(temporary, SerializeState(BuildProjectState()), Encoding.UTF8);
+                var state = BuildProjectState();
+                File.WriteAllText(temporary, SerializeState(state), Encoding.UTF8);
                 File.Move(temporary, path, true);
+                RememberSeriesTitle(state.ProjectTitle);
                 _isDirty = false;
                 return true;
             }
@@ -804,6 +902,7 @@ namespace Nikse.SubtitleEdit.Features.Tools.OstTable
         private void ApplyProjectState(ProjectState st)
         {
             _txtTitle.Text   = st.ProjectTitle;
+            _lastSeriesTitle = st.ProjectTitle.Trim();
             _txtSeason.Text  = st.Season;
             _txtEpisode.Text = st.Episode;
             bool hasSE = st.Season.Length > 0 || st.Episode.Length > 0;
@@ -851,6 +950,7 @@ namespace Nikse.SubtitleEdit.Features.Tools.OstTable
             try
             {
                 WriteDocx(file.Path.LocalPath, rows);
+                RememberSeriesTitle(BuildProjectState().ProjectTitle);
                 ShowStatus($"✓ נשמר: {file.Name}");
             }
             catch (Exception ex) { ShowStatus("שגיאה: " + ex.Message, true); }
@@ -875,6 +975,7 @@ namespace Nikse.SubtitleEdit.Features.Tools.OstTable
             try
             {
                 await File.WriteAllTextAsync(file.Path.LocalPath, SerializeState(st), Encoding.UTF8);
+                RememberSeriesTitle(st.ProjectTitle);
                 ShowStatus("פרוייקט נשמר");
                 _isDirty = false;
             }
