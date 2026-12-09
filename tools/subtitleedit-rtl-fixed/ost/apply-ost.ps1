@@ -161,11 +161,14 @@ Set-Content $path $text -Encoding utf8
 
 # Text direction is separate from the fixed physical editor layout.
 Copy-Item "$source/MenuTextDirection.cs" 'src/ui/Features/Main/MainHelpers/MenuTextDirection.cs' -Force
+# Hebrew reading order per text element (labels, status, text boxes) and Avalonia's paragraph end fix.
+Copy-Item "$source/ContentTextDirection.cs" 'src/ui/Features/Main/MainHelpers/ContentTextDirection.cs' -Force
+Copy-Item "$source/ContentTextDirectionTests.cs" 'tests/UI/Features/Main/ContentTextDirectionTests.cs' -Force
 $path = 'src/ui/Features/Main/MainView.cs'
 $text = Get-Content $path -Raw
 $needle = '        ApplyEditorStyles();'
 if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'Main menu style anchor changed.' }
-$text = $text.Replace($needle, $needle + "`n        MainHelpers.MenuTextDirection.AddStyles(Styles);")
+$text = $text.Replace($needle, $needle + "`n        MainHelpers.MenuTextDirection.AddStyles(Styles);`n        MainHelpers.ContentTextDirection.Register();")
 Set-Content $path $text -Encoding utf8
 
 # Preconfigure the existing local AI review flow without shipping user settings.

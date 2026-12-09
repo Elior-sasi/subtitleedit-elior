@@ -367,6 +367,8 @@ jobs:
           ./custom/tools/subtitleedit-rtl-fixed/installer/test-installer.ps1
 
       - name: Publish and verify private custom release downloads
+        # Branch builds are tested and uploaded as run artifacts only; releases come from main.
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
