@@ -576,8 +576,16 @@ public partial class OstTableTests
                 var title = body.Element(w + "p")!;
                 Assert.Equal("סדרת בדיקה - פרק 8 - OST", string.Concat(title.Descendants(w + "t").Select(t => t.Value)));
                 Assert.Equal("center", (string?)title.Element(w + "pPr")!.Element(w + "jc")!.Attribute(w + "val"));
-                Assert.Equal("28", (string?)title.Descendants(w + "sz").Single().Attribute(w + "val"));
-                Assert.NotNull(title.Descendants(w + "u").SingleOrDefault());
+                var titleRuns = title.Elements(w + "r").ToArray();
+                Assert.NotEmpty(titleRuns);
+                Assert.All(titleRuns, run =>
+                {
+                    var properties = run.Element(w + "rPr")!;
+                    Assert.Equal("28", (string?)properties.Element(w + "sz")!.Attribute(w + "val"));
+                    Assert.Equal("single", (string?)properties.Element(w + "u")!.Attribute(w + "val"));
+                });
+                Assert.Contains(titleRuns, run => run.Element(w + "rPr")!.Element(w + "rtl") != null);
+                Assert.Null(titleRuns.Single(run => run.Value == "OST").Element(w + "rPr")!.Element(w + "rtl"));
                 var table = body.Element(w + "tbl")!;
                 Assert.NotNull(table.Element(w + "tblPr")!.Element(w + "bidiVisual"));
                 var widths = table.Element(w + "tblGrid")!.Elements().Select(c => (int)c.Attribute(w + "w")!).ToArray();
@@ -595,7 +603,15 @@ public partial class OstTableTests
                     var cells = rows[i + 1].Elements(w + "tc").ToArray();
                     Assert.Equal(entries[i].StartTime, cells[0].Value);
                     Assert.Equal("0", (string?)cells[0].Descendants(w + "bidi").Single().Attribute(w + "val"));
-                    Assert.Equal("1", (string?)cells[1].Descendants(w + "bidi").Single().Attribute(w + "val"));
+                    var captionBidi = cells[1].Descendants(w + "bidi").Single();
+                    Assert.Equal("1", (string?)captionBidi.Attribute(w + "val") ?? "1");
+                    if (i == 0)
+                    {
+                        var runs = cells[1].Descendants(w + "r").ToArray();
+                        Assert.Null(runs.Single(run => run.Value == "English 123").Element(w + "rPr")!.Element(w + "rtl"));
+                        Assert.NotNull(runs.Single(run => run.Value.EndsWith("בדיקת עברית!", StringComparison.Ordinal))
+                            .Element(w + "rPr")!.Element(w + "rtl"));
+                    }
                     var text = string.Concat(cells[1].Descendants().Where(e => e.Name == w + "t" || e.Name == w + "br").Select(e => e.Name == w + "br" ? "\n" : e.Value));
                     Assert.Equal(entries[i].Text.Replace("\r\n", "\n"), text);
                     if (notes) Assert.Equal(entries[i].Notes, cells[2].Value);
