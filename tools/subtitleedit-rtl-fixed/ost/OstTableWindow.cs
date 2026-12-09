@@ -911,17 +911,58 @@ namespace Nikse.SubtitleEdit.Features.Tools.OstTable
             // centered 14pt title, compact centered cells, TC physically on the right.
             const string ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
             int[] widths = _includeNotes ? new[] { 2340, 4680, 2340 } : new[] { 2808, 6552 };
+            const string rtlLetters = @"[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]";
             string P(string text, bool rtl = true, bool bold = false, bool title = false)
             {
-                var content = H(text.Replace("\r\n", "\n").Replace('\r', '\n'))
-                    .Replace("\n", "</w:t><w:br/><w:t xml:space=\"preserve\">");
-                return "<w:p><w:pPr><w:bidi w:val=\"" + (rtl ? "1" : "0") + "\"/><w:jc w:val=\"center\"/>" +
-                    "<w:spacing w:before=\"0\" w:after=\"" + (title ? "300" : "0") + "\"/>" +
-                    (title ? "<w:keepNext/>" : "") + "</w:pPr><w:r><w:rPr>" +
-                    "<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/>" +
-                    "<w:sz w:val=\"" + (title ? "28" : "24") + "\"/><w:szCs w:val=\"" + (title ? "28" : "24") + "\"/>" +
-                    (bold ? "<w:b/><w:bCs/>" : "") + (title ? "<w:u w:val=\"single\"/>" : "") +
-                    "</w:rPr><w:t xml:space=\"preserve\">" + content + "</w:t></w:r></w:p>";
+                var hasRtlText = rtl && Regex.IsMatch(text, rtlLetters);
+                var paragraph = new StringBuilder("<w:p><w:pPr>");
+                if (title)
+                    paragraph.Append("<w:keepNext/>");
+                paragraph.Append(hasRtlText ? "<w:bidi/>" : "<w:bidi w:val=\"0\"/>");
+                paragraph.Append(title ? "<w:spacing w:before=\"0\" w:after=\"300\"/>" : "<w:spacing w:before=\"0\" w:after=\"0\"/>");
+                paragraph.Append("<w:jc w:val=\"center\"/></w:pPr>");
+
+                void AppendRun(string value, bool rightToLeft)
+                {
+                    paragraph.Append("<w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/>");
+                    if (bold)
+                        paragraph.Append("<w:b/><w:bCs/>");
+                    paragraph.Append(title ? "<w:sz w:val=\"28\"/><w:szCs w:val=\"28\"/><w:u w:val=\"single\"/>"
+                                           : "<w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/>");
+                    if (rightToLeft)
+                        paragraph.Append("<w:rtl/><w:lang w:val=\"he-IL\" w:bidi=\"he-IL\"/>");
+                    paragraph.Append("</w:rPr><w:t xml:space=\"preserve\">").Append(H(value)).Append("</w:t></w:r>");
+                }
+
+                var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+                for (var i = 0; i < lines.Length; i++)
+                {
+                    if (i != 0)
+                        paragraph.Append("<w:r><w:br/></w:r>");
+
+                    var line = lines[i];
+                    if (!hasRtlText || !Regex.IsMatch(line, rtlLetters))
+                    {
+                        AppendRun(line, false);
+                        continue;
+                    }
+
+                    // Group embedded LTR words and their internal separators without
+                    // marking them RTL. Keep boundary punctuation with the RTL text.
+                    const string ltrLetter = @"(?!" + rtlLetters + @")\p{L}";
+                    const string ltrPhrase = ltrLetter + @"(?:[^\p{L}\r\n]*" + ltrLetter + ")*";
+                    var offset = 0;
+                    foreach (Match match in Regex.Matches(line, ltrPhrase))
+                    {
+                        if (match.Index > offset)
+                            AppendRun(line[offset..match.Index], true);
+                        AppendRun(match.Value, false);
+                        offset = match.Index + match.Length;
+                    }
+                    if (offset < line.Length)
+                        AppendRun(line[offset..], true);
+                }
+                return paragraph.Append("</w:p>").ToString();
             }
             string Cell(string text, int column, bool header = false) =>
                 "<w:tc><w:tcPr><w:tcW w:w=\"" + widths[column] + "\" w:type=\"dxa\"/>" +
