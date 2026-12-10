@@ -1,7 +1,9 @@
 using System;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Data;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
@@ -11,29 +13,35 @@ using Nikse.SubtitleEdit.Core.Common;
 namespace Nikse.SubtitleEdit.Features.Main.MainHelpers;
 
 /// <summary>
-/// Reading order for Hebrew text everywhere in the app, independent of the fixed physical layout.
+/// Reading order for Hebrew text, independent of the fixed physical layout.
 /// <para>
 /// 1. A text block or text box presenter whose text contains right-to-left letters is laid out as a
 /// right-to-left paragraph, so punctuation, numbers and Latin words read in the right order. Only
-/// that text element changes direction: windows, panels, button rows and the control templates
-/// around the text keep their direction, and the text keeps its physical alignment (a left-aligned
-/// label stays left-aligned). Latin-only text (shortcuts, paths, time codes) is never touched, and
-/// an element whose direction is already set explicitly keeps it.
+/// that text element changes direction: windows, panels, button rows and control templates keep
+/// theirs, and the text keeps its physical side. Both values are applied at style-trigger priority
+/// and removed by disposing them, so a local value or binding on the element always wins and is
+/// never overwritten or cleared. Latin-only text, elements with an explicit direction, and elements
+/// whose explicit Start/End alignment would move to the other side are left as they are.
 /// </para>
 /// <para>
 /// 2. Avalonia 12 feeds the end of a paragraph to the bidi algorithm as the strong left-to-right
-/// letter "a". Punctuation that ends a right-to-left paragraph after a Latin word ("ליד
-/// Starbucks.") was therefore resolved left to right and drawn on the wrong side. The formatter
-/// wrapper presents that end as a paragraph separator, which is neutral, as the Unicode bidi
-/// algorithm specifies. Text content is never changed.
+/// letter "a". In a right-to-left paragraph, punctuation after a Latin word at the end of the line
+/// ("ליד Starbucks.") was therefore resolved left to right and drawn at the start of the sentence.
+/// For right-to-left paragraphs only, the formatter presents that end as a paragraph separator,
+/// which is neutral as the Unicode bidi algorithm specifies. Left-to-right paragraphs are formatted
+/// by Avalonia unchanged. Text content is never changed.
 /// </para>
 /// </summary>
 internal static class ContentTextDirection
 {
-    private static readonly AttachedProperty<bool> ManagedProperty =
-        AvaloniaProperty.RegisterAttached<Visual, bool>("SubKitContentDirectionManaged", typeof(ContentTextDirection));
-    private static readonly AttachedProperty<bool> AlignmentAdjustedProperty =
-        AvaloniaProperty.RegisterAttached<Visual, bool>("SubKitContentDirectionAlignmentAdjusted", typeof(ContentTextDirection));
+    private sealed class State
+    {
+        public IDisposable? Direction;
+        public IDisposable? Alignment;
+        public bool Applying;
+    }
+
+    private static readonly ConditionalWeakTable<Control, State> States = new();
     private static bool _registered;
 
     internal static void Register()
@@ -44,44 +52,30 @@ internal static class ContentTextDirection
         if (_registered) return;
         _registered = true;
 
-        TextBlock.TextProperty.Changed.AddClassHandler<TextBlock>((block, _) => Apply(block));
-        TextPresenter.TextProperty.Changed.AddClassHandler<TextPresenter>((presenter, _) => Apply(presenter));
-        Control.LoadedEvent.AddClassHandler<TextBlock>((block, _) => Apply(block), RoutingStrategies.Direct);
-        Control.LoadedEvent.AddClassHandler<TextPresenter>((presenter, _) => Apply(presenter), RoutingStrategies.Direct);
-
-        Visual.FlowDirectionProperty.Changed.AddClassHandler<TextBlock>((block, _) => ApplyClip(block));
-        TextBlock.TextTrimmingProperty.Changed.AddClassHandler<TextBlock>((block, _) => ApplyClip(block));
-        TextBlock.TextWrappingProperty.Changed.AddClassHandler<TextBlock>((block, _) => ApplyClip(block));
-        Control.LoadedEvent.AddClassHandler<TextBlock>((block, _) => ApplyClip(block), RoutingStrategies.Direct);
-    }
-
-    /// <summary>
-    /// A right-to-left line that does not fit (narrow window, larger UI scale) is clipped at its
-    /// end, so its beginning stays visible. Avalonia anchors every overflowing line at offset 0,
-    /// which for right-to-left text hid the start of the sentence and showed its end. Only
-    /// unwrapped, untrimmed right-to-left blocks are affected; text that fits is drawn as before
-    /// and no ellipsis is added.
-    /// </summary>
-    private static void ApplyClip(TextBlock block)
-    {
-        var clipsRightToLeft = block.FlowDirection == FlowDirection.RightToLeft && block.TextWrapping == TextWrapping.NoWrap;
-        if (clipsRightToLeft && ReferenceEquals(block.TextTrimming, TextTrimming.None))
-            block.TextTrimming = ClipAtEndTrimming.Instance;
-        else if (!clipsRightToLeft && block.TextTrimming is ClipAtEndTrimming)
-            block.TextTrimming = TextTrimming.None;
-    }
-
-    internal sealed class ClipAtEndTrimming : TextTrimming
-    {
-        internal static readonly ClipAtEndTrimming Instance = new();
-        // A zero-width collapse symbol: the line is cut at its logical end without an ellipsis.
-        public override TextCollapsingProperties CreateCollapsingProperties(TextCollapsingCreateInfo createInfo)
-            => new TextTrailingCharacterEllipsis("\u200B", createInfo.Width, createInfo.TextRunProperties, createInfo.FlowDirection);
-        public override string ToString() => "ClipAtEnd";
+        TextBlock.TextProperty.Changed.AddClassHandler<TextBlock>((block, _) => Apply(block, block.Text));
+        TextPresenter.TextProperty.Changed.AddClassHandler<TextPresenter>((presenter, _) => Apply(presenter, presenter.Text));
+        // An explicit alignment or direction set later is re-evaluated, never overwritten.
+        TextBlock.TextAlignmentProperty.Changed.AddClassHandler<TextBlock>((block, _) => Apply(block, block.Text));
+        TextPresenter.TextAlignmentProperty.Changed.AddClassHandler<TextPresenter>((presenter, _) => Apply(presenter, presenter.Text));
+        // A pinned alignment hides later changes of a lower-priority source (the TextBox's
+        // template binding, an inherited value). Re-check pinned descendants when such a source
+        // changes, so the source still decides.
+        TextBlock.TextAlignmentProperty.Changed.AddClassHandler<Control>((source, _) => ReapplyPinnedDescendants(source));
+        Visual.FlowDirectionProperty.Changed.AddClassHandler<TextBlock>((block, _) => Apply(block, block.Text));
+        Visual.FlowDirectionProperty.Changed.AddClassHandler<TextPresenter>((presenter, _) => Apply(presenter, presenter.Text));
+        Control.LoadedEvent.AddClassHandler<TextBlock>((block, _) => Apply(block, block.Text), RoutingStrategies.Direct);
+        Control.LoadedEvent.AddClassHandler<TextPresenter>((presenter, _) => Apply(presenter, presenter.Text), RoutingStrategies.Direct);
     }
 
     /// <summary>True when the neutral paragraph end is active for all text layout in this process.</summary>
     internal static bool IsFormatterInstalled => TextFormatter.Current is NeutralParagraphEndTextFormatter;
+
+    internal static bool HasRightToLeftLetter(string? text) =>
+        !string.IsNullOrWhiteSpace(text) && LanguageAutoDetect.ContainsRightToLeftLetter(text);
+
+    /// <summary>True while this class supplies the element's direction (test hook).</summary>
+    internal static bool IsManaged(Control element) =>
+        States.TryGetValue(element, out var state) && state.Direction != null;
 
     private static void InstallFormatter()
     {
@@ -104,51 +98,75 @@ internal static class ContentTextDirection
         }
     }
 
-    internal static bool HasRightToLeftLetter(string? text) =>
-        !string.IsNullOrWhiteSpace(text) && LanguageAutoDetect.ContainsRightToLeftLetter(text);
-
-    private static void Apply(TextBlock block) =>
-        Apply(block, block.Text, () => block.TextAlignment, v => block.TextAlignment = v, TextBlock.TextAlignmentProperty);
-
-    private static void Apply(TextPresenter presenter) =>
-        Apply(presenter, presenter.Text, () => presenter.TextAlignment, v => presenter.TextAlignment = v, TextPresenter.TextAlignmentProperty);
-
-    private static void Apply(Control element, string? text, Func<TextAlignment> getAlignment, Action<TextAlignment> setAlignment,
-        AvaloniaProperty alignmentProperty)
+    private static void ReapplyPinnedDescendants(Control source)
     {
-        if (element.GetVisualParent() is not Visual parent) return;
-        var rightToLeft = HasRightToLeftLetter(text);
-        if (!element.GetValue(ManagedProperty))
+        if (source is TextBlock or TextPresenter) return;
+        foreach (var visual in source.GetVisualDescendants())
         {
-            // Leave Latin-only text and explicitly directed elements exactly as they were.
-            if (!rightToLeft || element.IsSet(Visual.FlowDirectionProperty)) return;
-            element.SetValue(ManagedProperty, true);
+            if (visual is TextBlock block && States.TryGetValue(block, out var a) && a.Alignment != null)
+                Apply(block, block.Text);
+            else if (visual is TextPresenter presenter && States.TryGetValue(presenter, out var b) && b.Alignment != null)
+                Apply(presenter, presenter.Text);
         }
+    }
 
-        // Undo a previous alignment adjustment before deciding again.
-        if (element.GetValue(AlignmentAdjustedProperty))
+    private static void Apply(Control element, string? text)
+    {
+        var state = States.GetOrCreateValue(element);
+        if (state.Applying) return;
+        state.Applying = true;
+        try
         {
-            element.ClearValue(alignmentProperty);
-            element.SetValue(AlignmentAdjustedProperty, false);
-        }
+            // Remove only what this class added; whatever remains is the element's own value.
+            state.Alignment?.Dispose();
+            state.Alignment = null;
+            state.Direction?.Dispose();
+            state.Direction = null;
 
-        var inherited = parent.FlowDirection;
-        if (!rightToLeft || inherited == FlowDirection.RightToLeft)
+            if (!HasRightToLeftLetter(text) || element.IsSet(Visual.FlowDirectionProperty)) return;
+            if (element.FlowDirection == FlowDirection.RightToLeft) return; // already inherited
+
+            // Start/End follow the paragraph direction: pin them to the side they have now.
+            var alignment = element.GetValue(TextBlock.TextAlignmentProperty);
+            if (alignment is TextAlignment.Start or TextAlignment.End)
+            {
+                var physical = alignment == TextAlignment.Start ? TextAlignment.Left : TextAlignment.Right;
+                state.Alignment = element.SetValue(TextBlock.TextAlignmentProperty, physical, BindingPriority.StyleTrigger);
+                if (element.GetValue(TextBlock.TextAlignmentProperty) != physical)
+                {
+                    // A local value or binding asks for Start/End explicitly. Changing the direction
+                    // would move the text to the other side, so this element keeps its paragraph.
+                    state.Alignment?.Dispose();
+                    state.Alignment = null;
+                    return;
+                }
+            }
+
+            state.Direction = element.SetValue(Visual.FlowDirectionProperty, FlowDirection.RightToLeft, BindingPriority.StyleTrigger);
+        }
+        finally
         {
-            element.ClearValue(Visual.FlowDirectionProperty);
-            return;
+            state.Applying = false;
         }
+    }
 
-        // Start/End follow the paragraph direction. Pin them to the side they had before, so the
-        // reading order changes and the physical position does not.
-        var alignment = getAlignment();
-        if (alignment is TextAlignment.Start or TextAlignment.End)
-        {
-            setAlignment(alignment == TextAlignment.Start ? TextAlignment.Left : TextAlignment.Right);
-            element.SetValue(AlignmentAdjustedProperty, true);
-        }
+    /// <summary>
+    /// Text trimming for the subtitle grid's clip mode. A right-to-left line that does not fit
+    /// (narrow window, larger UI scale) is cut at its logical end, so its beginning stays visible:
+    /// Avalonia anchors every overflowing line at offset 0, which for right-to-left text hid the
+    /// start of the sentence. No ellipsis is drawn. Left-to-right lines are never collapsed and are
+    /// clipped exactly as before.
+    /// </summary>
+    internal sealed class ClipAtEndTrimming : TextTrimming
+    {
+        internal static readonly ClipAtEndTrimming Instance = new();
 
-        element.FlowDirection = FlowDirection.RightToLeft;
+        public override TextCollapsingProperties CreateCollapsingProperties(TextCollapsingCreateInfo createInfo)
+            => new TextTrailingCharacterEllipsis("\u200B",
+                createInfo.FlowDirection == FlowDirection.RightToLeft ? createInfo.Width : double.PositiveInfinity,
+                createInfo.TextRunProperties, createInfo.FlowDirection);
+
+        public override string ToString() => "ClipAtEnd";
     }
 
     internal sealed class NeutralParagraphEndTextFormatter : TextFormatter
@@ -158,11 +176,15 @@ internal static class ContentTextDirection
 
         public override TextLine? FormatLine(ITextSource textSource, int firstTextSourceIndex, double paragraphWidth,
             TextParagraphProperties paragraphProperties, TextLineBreak? previousLineBreak = null)
-            => _inner.FormatLine(new Source(textSource), firstTextSourceIndex, paragraphWidth, paragraphProperties, previousLineBreak);
+            => _inner.FormatLine(Wrap(textSource, paragraphProperties), firstTextSourceIndex, paragraphWidth, paragraphProperties, previousLineBreak);
 
         public override TextLine? FormatLine(ITextSource textSource, int firstTextSourceIndex, double paragraphWidth,
             TextParagraphProperties paragraphProperties, TextLineBreak? previousLineBreak, TextRunCache? textRunCache)
-            => _inner.FormatLine(new Source(textSource), firstTextSourceIndex, paragraphWidth, paragraphProperties, previousLineBreak, textRunCache);
+            => _inner.FormatLine(Wrap(textSource, paragraphProperties), firstTextSourceIndex, paragraphWidth, paragraphProperties, previousLineBreak, textRunCache);
+
+        // Only right-to-left paragraphs are affected by the left-to-right paragraph end.
+        private static ITextSource Wrap(ITextSource source, TextParagraphProperties properties) =>
+            properties.FlowDirection == FlowDirection.RightToLeft ? new Source(source) : source;
 
         private sealed class Source(ITextSource inner) : ITextSource
         {

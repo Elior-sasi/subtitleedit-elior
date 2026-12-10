@@ -504,6 +504,16 @@ $extra = "`n`n        if (Nikse.SubtitleEdit.Features.Main.MainHelpers.ContentTe
 $text = [regex]::Replace($text, $pattern, { param($m) $m.Value + $extra })
 Set-Content $path $text -Encoding utf8
 
+# Subtitle grid clip mode only (Text and Original columns): a right-to-left line that does not
+# fit is cut at its end so its beginning stays visible. Left-to-right lines clip as before; other
+# text blocks and the Wrap/Ellipsis modes are untouched.
+$path = 'src/ui/Features/Options/Settings/SubtitleGridTextDisplayModeDisplay.cs'
+$text = Get-Content $path -Raw
+$pattern = '(default: // Clip[\s\S]*?textBlock\.TextTrimming = )TextTrimming\.None;'
+if (([regex]::Matches($text, $pattern)).Count -ne 1) { throw 'Grid clip mode anchor changed.' }
+$text = [regex]::Replace($text, $pattern, { param($m) $m.Groups[1].Value + 'Nikse.SubtitleEdit.Features.Main.MainHelpers.ContentTextDirection.ClipAtEndTrimming.Instance;' })
+Set-Content $path $text -Encoding utf8
+
 # Resolve each message and optional hint independently. Keep the window and button row LTR.
 $path = 'src/ui/Features/Shared/MessageBox.cs'
 $text = Get-Content $path -Raw
