@@ -38,7 +38,7 @@ Source: "file-icons\*.ico"; DestDir: "{app}\file-icons"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\SubKit"; Filename: "{app}\SubtitleEdit.exe"; WorkingDir: "{app}"; IconFilename: "{app}\file-icons\SubKit.ico"; AppUserModelID: "Elior.SubtitleEdit.Hebrew"
-Name: "{userdesktop}\SubKit"; Filename: "{app}\SubtitleEdit.exe"; WorkingDir: "{app}"; IconFilename: "{app}\file-icons\SubKit.ico"; AppUserModelID: "Elior.SubtitleEdit.Hebrew"; Tasks: desktopicon
+Name: "{userdesktop}\SubKit"; Filename: "{app}\SubtitleEdit.exe"; WorkingDir: "{app}"; IconFilename: "{app}\file-icons\SubKit.ico"; AppUserModelID: "Elior.SubtitleEdit.Hebrew"; Check: ShouldCreateDesktopShortcut
 
 [Tasks]
 Name: "desktopicon"; Description: "צור קיצור דרך בשולחן העבודה"; Flags: unchecked
@@ -144,6 +144,41 @@ Filename: "{app}\SubtitleEdit.exe"; Description: "פתח את הגרסה שלנ�
 [Code]
 var
   SourcePage: TInputDirWizardPage;
+
+function IsThisInstallShortcut(Path: String): Boolean;
+var Shell, Link: Variant; Destination, Arguments: String;
+begin
+  Result := False;
+  if not FileExists(Path) then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Link := Shell.CreateShortcut(Path);
+    Destination := Link.TargetPath;
+    Arguments := Link.Arguments;
+    Result := (CompareText(Destination, ExpandConstant('{app}\SubtitleEdit.exe')) = 0) and
+      (Trim(Arguments) = '');
+  except
+    Log('Could not inspect desktop shortcut: ' + Path);
+  end;
+end;
+
+function ShouldCreateDesktopShortcut: Boolean;
+begin
+  Result := WizardIsTaskSelected('desktopicon') or
+    (not FileExists(ExpandConstant('{userdesktop}\SubKit.lnk')) and
+     IsThisInstallShortcut(ExpandConstant('{userdesktop}\Subtitle Edit - Elior.lnk')));
+end;
+
+procedure RemoveReplacedDesktopShortcut;
+var OldPath: String;
+begin
+  OldPath := ExpandConstant('{userdesktop}\Subtitle Edit - Elior.lnk');
+  if IsThisInstallShortcut(OldPath) and
+     IsThisInstallShortcut(ExpandConstant('{userdesktop}\SubKit.lnk')) then
+    if not DeleteFile(OldPath) then
+      Log('Could not remove the replaced desktop shortcut: ' + OldPath);
+end;
+
 function SubtitleType(Index: Integer): String;
 begin
   case Index of
@@ -279,5 +314,6 @@ begin
   end;
   if not SaveStringToFile(ExpandConstant('{app}\custom-installed.json'), '{"channel":"Elior-sasi/subtitleedit-elior/main"}', False) then
     RaiseException('לא ניתן להשלים את סימון ההתקנה.');
+  RemoveReplacedDesktopShortcut;
 end;
 

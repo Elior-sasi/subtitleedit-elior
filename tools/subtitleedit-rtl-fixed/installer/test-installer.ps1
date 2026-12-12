@@ -10,7 +10,7 @@ New-Item -ItemType Directory $old -Force | Out-Null
 'private subtitle' | Set-Content (Join-Path $old 'episode.srt') -Encoding utf8
 $before = (Get-FileHash (Join-Path $old 'Settings.json')).Hash
 function Install {
-    $args = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/DIR="' + $target + '"'), ('/SOURCESETTINGS="' + $old + '"'), ('/LOG="' + (Join-Path $root 'setup.log') + '"'))
+    $args = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/TASKS=""', ('/DIR="' + $target + '"'), ('/SOURCESETTINGS="' + $old + '"'), ('/LOG="' + (Join-Path $root 'setup.log') + '"'))
     $process = Start-Process -FilePath $setup -ArgumentList $args -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw "Installer failed: $($process.ExitCode)" }
 }
@@ -79,7 +79,27 @@ function Test-FileAssociations($expectedOstAssociation) {
     if (@($iconHashes | Select-Object -Unique).Count -ne 12) { throw 'Formats are sharing icon assets.' }
     Write-Host 'Distinct file types and icon assets verified. Existing subtitle defaults were preserved.'
 }
+$shell = New-Object -ComObject WScript.Shell
+$desktop = [Environment]::GetFolderPath('DesktopDirectory')
+$legacyDesktop = Join-Path $desktop 'Subtitle Edit - Elior.lnk'
+$officialDesktop = Join-Path $desktop 'Subtitle Edit.lnk'
+$subKitDesktop = Join-Path $desktop 'SubKit.lnk'
+if (@($legacyDesktop, $officialDesktop, $subKitDesktop) | Where-Object { Test-Path -LiteralPath $_ }) {
+    throw 'Desktop shortcut migration test requires an isolated runner profile.'
+}
+function New-DesktopLink($path, $destination) {
+    $link = $shell.CreateShortcut($path)
+    $link.TargetPath = $destination
+    $link.Save()
+}
+$otherApp = Join-Path $env:WINDIR 'explorer.exe'
+New-DesktopLink $officialDesktop $otherApp
+New-DesktopLink $legacyDesktop $otherApp
+$officialHash = (Get-FileHash -LiteralPath $officialDesktop).Hash
+$unrelatedHash = (Get-FileHash -LiteralPath $legacyDesktop).Hash
 Install
+if ((Get-FileHash -LiteralPath $legacyDesktop).Hash -ne $unrelatedHash) { throw 'Unrelated same-name shortcut changed.' }
+if (Test-Path -LiteralPath $subKitDesktop) { throw 'Unexpected desktop shortcut on fresh installation.' }
 Test-FileAssociations 'Elior.SubtitleEdit.OSTProject'
 if (-not (Test-Path (Join-Path $target 'SubtitleEdit.exe'))) { throw 'Installed executable missing.' }
 if (-not (Test-Path (Join-Path $target 'custom-installed.json'))) { throw 'Installed data marker missing.' }
@@ -89,7 +109,6 @@ if ((Get-FileHash (Join-Path $old 'Settings.json')).Hash -ne $before) { throw 'S
 if (Test-Path (Join-Path $target 'episode.srt')) { throw 'User subtitle unexpectedly installed as program file.' }
 $prog = Get-ItemProperty 'HKCU:/Software/Classes/Elior.SubtitleEdit.Subtitle'
 if ($prog.AppUserModelID -ne 'Elior.SubtitleEdit.Hebrew') { throw 'Shell identity missing.' }
-$shell = New-Object -ComObject WScript.Shell
 $linkRoots = @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('CommonPrograms')) | Select-Object -Unique
 $links = @($linkRoots | ForEach-Object { Get-ChildItem -LiteralPath $_ -Filter '*.lnk' -Recurse -File -ErrorAction SilentlyContinue } | Where-Object { $_.Name -eq 'SubKit.lnk' })
 $shortcutFound = $false
@@ -109,7 +128,13 @@ New-Item -ItemType Directory (Join-Path $data 'CloudMfa') -Force | Out-Null
 [IO.File]::WriteAllBytes((Join-Path $data 'CloudMfa/token.dpapi'), [byte[]](1..32))
 $cloud = (Get-FileHash (Join-Path $data 'CloudMfa/config.json')).Hash + (Get-FileHash (Join-Path $data 'CloudMfa/token.dpapi')).Hash
 Set-Item 'HKCU:/Software/Classes/.ostproject' -Value 'Unrelated.OST.Application'
+Remove-Item -LiteralPath $legacyDesktop
+$installedExe = Join-Path $target 'SubtitleEdit.exe'
+New-DesktopLink $legacyDesktop $installedExe
 Install
+if (Test-Path -LiteralPath $legacyDesktop) { throw 'Replaced legacy desktop shortcut still exists.' }
+if (-not (Test-Path -LiteralPath $subKitDesktop) -or $shell.CreateShortcut($subKitDesktop).TargetPath -ne $installedExe) { throw 'Legacy desktop shortcut was not migrated to SubKit.' }
+if ((Get-FileHash -LiteralPath $officialDesktop).Hash -ne $officialHash) { throw 'Official Subtitle Edit shortcut changed.' }
 Test-FileAssociations 'Unrelated.OST.Application'
 if ((Get-FileHash (Join-Path $data 'Settings.json')).Hash -ne $existing) { throw 'Reinstallation replaced existing settings.' }
 if (((Get-FileHash (Join-Path $data 'CloudMfa/config.json')).Hash + (Get-FileHash (Join-Path $data 'CloudMfa/token.dpapi')).Hash) -ne $cloud) { throw 'Reinstallation changed cloud alignment settings or token.' }
