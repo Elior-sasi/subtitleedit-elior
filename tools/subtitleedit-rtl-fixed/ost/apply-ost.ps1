@@ -480,6 +480,7 @@ $text = $text.Replace($needle, $needle + @'
             menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, l.Translate)),
             menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, l.Tools)),
             menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, l.Options)));
+        vm.AddTrackExtractorMenu(menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, l.Tools)));
 '@)
 Set-Content $path $text -Encoding utf8
 

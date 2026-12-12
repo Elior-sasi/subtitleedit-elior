@@ -54,3 +54,14 @@ from timeline import apply as apply_timeline
 apply_timeline(p, vm)
 from quick_clip import apply as apply_quick_clip
 apply_quick_clip(p, vm)
+
+# The OST patch adds the Tools menu hook first.
+root = pathlib.Path(sys.argv[1])
+for name, target in (
+    ("TrackExtractor.cs", "src/ui/Logic/Media"),
+    ("MainViewModel.TrackExtractor.cs", "src/ui/Features/Main"),
+    ("TrackExtractorTests.cs", "tests/UI/Features/Video"),
+):
+    target = root / target
+    if target.is_dir():
+        shutil.copyfile(pathlib.Path(__file__).with_name(name), target / name)
