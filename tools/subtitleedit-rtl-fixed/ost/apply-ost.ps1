@@ -161,11 +161,14 @@ Set-Content $path $text -Encoding utf8
 
 # Text direction is separate from the fixed physical editor layout.
 Copy-Item "$source/MenuTextDirection.cs" 'src/ui/Features/Main/MainHelpers/MenuTextDirection.cs' -Force
+# Hebrew reading order per text element (labels, status, text boxes) and Avalonia's paragraph end fix.
+Copy-Item "$source/ContentTextDirection.cs" 'src/ui/Features/Main/MainHelpers/ContentTextDirection.cs' -Force
+Copy-Item "$source/ContentTextDirectionTests.cs" 'tests/UI/Features/Main/ContentTextDirectionTests.cs' -Force
 $path = 'src/ui/Features/Main/MainView.cs'
 $text = Get-Content $path -Raw
 $needle = '        ApplyEditorStyles();'
 if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'Main menu style anchor changed.' }
-$text = $text.Replace($needle, $needle + "`n        MainHelpers.MenuTextDirection.AddStyles(Styles);")
+$text = $text.Replace($needle, $needle + "`n        MainHelpers.MenuTextDirection.AddStyles(Styles);`n        MainHelpers.ContentTextDirection.Register();")
 Set-Content $path $text -Encoding utf8
 
 # Preconfigure the existing local AI review flow without shipping user settings.
@@ -488,6 +491,28 @@ if ($LASTEXITCODE -ne 0) { throw 'Native translation guide integration failed.' 
 Copy-Item "$source/EpisodeContextDiscovery.cs" 'src/ui/Features/Main/MainHelpers/EpisodeContextDiscovery.cs' -Force
 Copy-Item "$source/MainViewModel.EpisodeDiscovery.cs" 'src/ui/Features/Main/MainViewModel.EpisodeDiscovery.cs' -Force
 Copy-Item "$source/EpisodeDiscoveryTests.cs" 'tests/UI/Features/Main/EpisodeDiscoveryTests.cs' -Force
+
+# The editor's line-length row is a caption followed by numbers in separate text blocks. With a
+# Hebrew caption the row reads right to left inside its own bounds ("אורך שורה: 27 / 30"); the
+# editor layout around it keeps its physical direction.
+$path = 'src/ui/Logic/SubtitleTextInfoHelper.cs'
+$text = Get-Content $path -Raw
+# Line-ending agnostic: the runner checks out CRLF.
+$pattern = '(SetLabel\(children, ref index, "/ \.\.\.", null\);\r?\n        \})'
+if (([regex]::Matches($text, $pattern)).Count -ne 1) { throw 'Line length row anchor changed.' }
+$extra = "`n`n        if (Nikse.SubtitleEdit.Features.Main.MainHelpers.ContentTextDirection.HasRightToLeftLetter(Se.Language.Main.SingleLineLength))`n        {`n            panel.FlowDirection = FlowDirection.RightToLeft;`n        }"
+$text = [regex]::Replace($text, $pattern, { param($m) $m.Value + $extra })
+Set-Content $path $text -Encoding utf8
+
+# Subtitle grid clip mode only (Text and Original columns): a right-to-left line that does not
+# fit is cut at its end so its beginning stays visible. Left-to-right lines clip as before; other
+# text blocks and the Wrap/Ellipsis modes are untouched.
+$path = 'src/ui/Features/Options/Settings/SubtitleGridTextDisplayModeDisplay.cs'
+$text = Get-Content $path -Raw
+$pattern = '(default: // Clip[\s\S]*?textBlock\.TextTrimming = )TextTrimming\.None;'
+if (([regex]::Matches($text, $pattern)).Count -ne 1) { throw 'Grid clip mode anchor changed.' }
+$text = [regex]::Replace($text, $pattern, { param($m) $m.Groups[1].Value + 'Nikse.SubtitleEdit.Features.Main.MainHelpers.ContentTextDirection.ClipAtEndTrimming.Instance;' })
+Set-Content $path $text -Encoding utf8
 
 # Resolve each message and optional hint independently. Keep the window and button row LTR.
 $path = 'src/ui/Features/Shared/MessageBox.cs'
