@@ -370,10 +370,14 @@ $path = 'src/ui/Logic/Config/SeTools.cs'
 $text = (Get-Content $path -Raw).Replace("`r`n", "`n")
 $needle = '    public SeCustomQc CustomQc { get; set; } = new();'
 if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'Timing settings anchor changed upstream.' }
-$text = $text.Replace($needle, $needle + "`n    public bool AutoAdvanceOnSetEnd { get; set; } = false;")
+$text = $text.Replace($needle, $needle + "`n    public bool AutoAdvanceOnSetEnd { get; set; } = false;`n    public bool OpenNewSubtitleInSeparateWindow { get; set; }")
 Set-Content $path $text -Encoding utf8
 $path = 'src/ui/Features/Main/MainViewModel.cs'
 $text = (Get-Content $path -Raw).Replace("`r`n", "`n")
+# Route the regular New action, including its toolbar button and shortcut.
+$needle = "    private async Task CommandFileNew()`n    {"
+if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'New subtitle command anchor changed upstream.' }
+$text = $text.Replace($needle, $needle + "`n        if (Se.Settings.Tools.OpenNewSubtitleInSeparateWindow)`n        {`n            CommandFileNewWindow();`n            return;`n        }`n")
 $start = $text.IndexOf('    private void WaveformSetEnd()')
 $end = $text.IndexOf('    [RelayCommand]', $start)
 if ($start -lt 0 -or $end -lt 0) { throw 'Stamp-end method anchor changed upstream.' }

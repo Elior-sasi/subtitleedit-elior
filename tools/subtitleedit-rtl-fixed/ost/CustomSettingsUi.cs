@@ -37,7 +37,37 @@ internal static class CustomSettingsUi
             try { Se.Settings.Tools.AutoAdvanceOnSetEnd = advance.IsChecked == true; Se.SaveSettings(); status.Text = "העדפת המעבר האוטומטי נשמרה."; }
             catch (Exception e) { Se.Settings.Tools.AutoAdvanceOnSetEnd = previous; status.Text = "שמירת ההעדפה נכשלה: " + e.Message; }
         };
-        var bottom = new StackPanel { Children = { advance, buttons, status } }; var root = new DockPanel(); DockPanel.SetDock(bottom, Dock.Bottom); root.Children.Add(bottom); root.Children.Add(content); return root;
+        const string newWindowCaption = "פתח קובץ כתוביות חדש בחלון נפרד";
+        var newWindow = new CheckBox
+        {
+            Name = "CustomOpenNewSubtitleInSeparateWindow",
+            Content = new TextBlock { Text = newWindowCaption, FontSize = 16, FlowDirection = FlowDirection.RightToLeft, TextWrapping = TextWrapping.Wrap },
+            IsChecked = Se.Settings.Tools.OpenNewSubtitleInSeparateWindow,
+            Margin = new Thickness(8), FlowDirection = FlowDirection.RightToLeft,
+        };
+        Avalonia.Automation.AutomationProperties.SetName(newWindow, newWindowCaption);
+        ToolTip.SetTip(newWindow, "פעולת התחלת קובץ חדש משאירה את המסמך והעריכות הנוכחיים פתוחים בחלון הקודם.");
+        var revertingNewWindow = false;
+        newWindow.IsCheckedChanged += (_, _) =>
+        {
+            if (revertingNewWindow) return;
+            var previous = Se.Settings.Tools.OpenNewSubtitleInSeparateWindow;
+            try
+            {
+                Se.Settings.Tools.OpenNewSubtitleInSeparateWindow = newWindow.IsChecked == true;
+                Se.SaveSettings();
+                status.Text = "העדפת פתיחת קובץ חדש נשמרה.";
+            }
+            catch (Exception e)
+            {
+                Se.Settings.Tools.OpenNewSubtitleInSeparateWindow = previous;
+                revertingNewWindow = true;
+                try { newWindow.IsChecked = previous; }
+                finally { revertingNewWindow = false; }
+                status.Text = "שמירת ההעדפה נכשלה: " + e.Message;
+            }
+        };
+        var bottom = new StackPanel { Children = { newWindow, advance, buttons, status } }; var root = new DockPanel(); DockPanel.SetDock(bottom, Dock.Bottom); root.Children.Add(bottom); root.Children.Add(content); return root;
     }
     internal static Task Show(Window owner, Action reloaded)
     {
