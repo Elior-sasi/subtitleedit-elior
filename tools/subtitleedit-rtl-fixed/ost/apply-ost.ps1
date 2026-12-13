@@ -521,6 +521,7 @@ $needle = @'
             }
         }
 '@
+$needle = $needle.Replace("`r`n", "`n")
 if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'Nested menu shortcut anchor changed.' }
 $text = $text.Replace($needle, @'
         void Visit(MenuItem item)
