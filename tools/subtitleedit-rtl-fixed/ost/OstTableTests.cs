@@ -261,6 +261,13 @@ public partial class OstTableTests
             Assert.Contains("רווח בתחילת שורה 1", row.AccessibleErrorText);
             Dispatcher.UIThread.RunJobs();
             var selectedDiagnostic = main.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Name == "CustomSelectedSubtitleQc");
+            window.UpdateLayout();
+            var diagnosticGrid = Assert.IsType<Grid>(selectedDiagnostic.GetVisualParent());
+            var editorRow = Grid.GetRow(selectedDiagnostic) + 1;
+            var editor = diagnosticGrid.Children.OfType<TextBox>().First(box => Grid.GetRow(box) == editorRow);
+            var editorBoundsWithWarning = editor.Bounds;
+            Assert.True(editorBoundsWithWarning.Height > 0);
+            Assert.True(selectedDiagnostic.Bounds.Bottom <= editorBoundsWithWarning.Top);
             Assert.True(selectedDiagnostic.IsVisible);
             Assert.Contains("רווח בתחילת שורה 1", selectedDiagnostic.Text);
             Assert.DoesNotContain("כתובית 1:", selectedDiagnostic.Text);
@@ -285,6 +292,8 @@ public partial class OstTableTests
             Assert.Empty(vm.CustomQcIssues);
             Assert.Empty(row.CustomNameSummary);
             Assert.False(selectedDiagnostic.IsVisible);
+            window.UpdateLayout();
+            Assert.Equal(editorBoundsWithWarning, editor.Bounds);
             row.Text = "שם";
             var approvedHash = vm.GetFastHash();
             Call(vm, "CustomQcTick", new object(), EventArgs.Empty);

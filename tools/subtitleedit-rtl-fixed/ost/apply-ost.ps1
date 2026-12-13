@@ -298,8 +298,8 @@ Set-Content $path $text -Encoding utf8
 $path = 'src/ui/Features/Main/Layout/InitListViewAndEditBox.cs'
 $text = Get-Content $path -Raw
 $text = $text.Replace('new Binding(nameof(SubtitleLineViewModel.IsHidden)) { Converter = inverseBooleanConverter }', 'new Binding(nameof(SubtitleLineViewModel.IsCustomRowHidden)) { Converter = inverseBooleanConverter }')
-# A short live diagnostic for the working row, shown beside the subtitle editor.
-$needle = '        Grid.SetRow(panelSingleLineLengths, 2);'
+# A live diagnostic between the text header and the editor.
+$needle = '        textEditGrid.Add(buttonPanel, 1, 2);'
 if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'Selected subtitle QC display anchor changed.' }
 $text = $text.Replace($needle, $needle + @'
 
@@ -320,8 +320,19 @@ $text = $text.Replace($needle, $needle + @'
         qcSummary.Bind(Visual.IsVisibleProperty, new Binding(qcSummaryPath)
             { Source = vm, Converter = Avalonia.Data.Converters.StringConverters.IsNotNullOrEmpty, FallbackValue = false });
         qcSummary.Bind(ToolTip.TipProperty, new Binding(qcSummaryPath) { Source = vm });
-        textEditGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        Grid.SetRow(qcSummary, 3);
+        // Reserve room for both lines even when the message is hidden, so typing
+        // does not move or resize either editor.
+        var qcRow = Grid.GetRow(textEditor);
+        foreach (var child in textEditGrid.Children)
+        {
+            var row = Grid.GetRow(child);
+            if (row >= qcRow)
+            {
+                Grid.SetRow(child, row + 1);
+            }
+        }
+        textEditGrid.RowDefinitions.Insert(qcRow, new RowDefinition(new GridLength(UiUtil.ScaledFontSize(36) + 3)));
+        Grid.SetRow(qcSummary, qcRow);
         Grid.SetColumnSpan(qcSummary, 3);
         textEditGrid.Children.Add(qcSummary);
 '@)
