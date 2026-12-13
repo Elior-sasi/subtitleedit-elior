@@ -132,9 +132,9 @@ public partial class OstTableTests
     }
 
     [Theory]
-    [InlineData(" מילה", 1, "בתחילת השורה")]
-    [InlineData("מילה ", 1, "בסוף השורה")]
-    [InlineData("תקין\r\n<i>\u200F שלום\t\u202C</i>", 2, "בתחילת השורה ובסופה")]
+    [InlineData(" מילה", 1, "רווח בתחילת שורה 1")]
+    [InlineData("מילה ", 1, "רווח בסוף שורה 1")]
+    [InlineData("תקין\r\n<i>\u200F שלום\t\u202C</i>", 2, "רווח בתחילת שורה 2 ובסופה")]
     [InlineData("מילה  מילה", 0, "")]
     [InlineData("<font face=\"  Arial  \">מילה</font>\n\u00A0מילה\u00A0", 0, "")]
     public void CustomQcFlagsOrdinarySpacesAtTheEdgesOfEachVisibleLine(string text, int line, string message)
@@ -147,8 +147,7 @@ public partial class OstTableTests
         {
             var issue = Assert.Single(issues);
             Assert.Equal(row.Id, issue.RowId);
-            Assert.Contains(message, issue.Message);
-            Assert.Contains($"שורה {line})", issue.Message);
+            Assert.Equal(message, issue.Message);
         }
         Assert.Equal(text, row.Text);
     }
@@ -234,7 +233,12 @@ public partial class OstTableTests
             Assert.Contains("מונח לא אחיד", row.AccessibleErrorText);
             Assert.Contains(vm.CustomQcIssues, i => i.Kind == "term");
             Assert.Contains(vm.CustomQcIssues, i => i.Kind == "edge-space");
-            Assert.Contains("רווח מיותר בתחילת השורה", row.AccessibleErrorText);
+            Assert.Contains("רווח בתחילת שורה 1", row.AccessibleErrorText);
+            Dispatcher.UIThread.RunJobs();
+            var selectedDiagnostic = main.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Name == "CustomSelectedSubtitleQc");
+            Assert.True(selectedDiagnostic.IsVisible);
+            Assert.Contains("רווח בתחילת שורה 1", selectedDiagnostic.Text);
+            Assert.DoesNotContain("כתובית 1:", selectedDiagnostic.Text);
             Assert.Contains("שמות ✕", row.NumberDisplay);
             Assert.StartsWith("✕", row.CustomNameSummary);
             Assert.Empty(comment.CustomNameSummary);
@@ -252,6 +256,7 @@ public partial class OstTableTests
             Assert.DoesNotContain("⚠", row.NumberDisplay); Assert.Contains("✓", row.NumberDisplay);
             Assert.Empty(vm.CustomQcIssues);
             Assert.Empty(row.CustomNameSummary);
+            Assert.False(selectedDiagnostic.IsVisible);
             row.Text = "שם";
             var approvedHash = vm.GetFastHash();
             Call(vm, "CustomQcTick", new object(), EventArgs.Empty);

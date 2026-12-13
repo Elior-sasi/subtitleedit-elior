@@ -298,6 +298,33 @@ Set-Content $path $text -Encoding utf8
 $path = 'src/ui/Features/Main/Layout/InitListViewAndEditBox.cs'
 $text = Get-Content $path -Raw
 $text = $text.Replace('new Binding(nameof(SubtitleLineViewModel.IsHidden)) { Converter = inverseBooleanConverter }', 'new Binding(nameof(SubtitleLineViewModel.IsCustomRowHidden)) { Converter = inverseBooleanConverter }')
+# A short live diagnostic for the working row, shown beside the subtitle editor.
+$needle = '        Grid.SetRow(panelSingleLineLengths, 2);'
+if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'Selected subtitle QC display anchor changed.' }
+$text = $text.Replace($needle, $needle + @'
+
+        var qcSummaryPath = nameof(vm.SelectedSubtitle) + "." + nameof(SubtitleLineViewModel.CustomQcSummary);
+        var qcSummary = new TextBlock
+        {
+            Name = "CustomSelectedSubtitleQc",
+            FlowDirection = FlowDirection.RightToLeft,
+            TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxLines = 2,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 3, 0, 0),
+            FontSize = UiUtil.ScaledFontSize(12),
+            [UiUtil.DesignFontSizeProperty] = 12,
+        };
+        qcSummary.Bind(TextBlock.TextProperty, new Binding(qcSummaryPath) { Source = vm });
+        qcSummary.Bind(Visual.IsVisibleProperty, new Binding(qcSummaryPath)
+            { Source = vm, Converter = Avalonia.Data.Converters.StringConverters.IsNotNullOrEmpty, FallbackValue = false });
+        qcSummary.Bind(ToolTip.TipProperty, new Binding(qcSummaryPath) { Source = vm });
+        textEditGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        Grid.SetRow(qcSummary, 3);
+        Grid.SetColumnSpan(qcSummary, 3);
+        textEditGrid.Children.Add(qcSummary);
+'@)
 Set-Content $path $text -Encoding utf8
 
 $path = 'src/ui/Logic/Config/Se.cs'

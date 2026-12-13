@@ -137,8 +137,10 @@ internal static class CustomQc
                 var trailing = line[end] is ' ' or '\t';
                 if (leading || trailing)
                 {
-                    var where = leading && trailing ? "בתחילת השורה ובסופה" : leading ? "בתחילת השורה" : "בסוף השורה";
-                    Add("edge-space", $"רווח מיותר {where} (שורה {index + 1})");
+                    var lineNumber = index + 1;
+                    var message = leading && trailing ? $"רווח בתחילת שורה {lineNumber} ובסופה"
+                        : leading ? $"רווח בתחילת שורה {lineNumber}" : $"רווח בסוף שורה {lineNumber}";
+                    Add("edge-space", message);
                 }
             }
             if (limits.Lines > 0 && lines.Length > limits.Lines) Add("length", $"יותר מ־{limits.Lines} שורות");
