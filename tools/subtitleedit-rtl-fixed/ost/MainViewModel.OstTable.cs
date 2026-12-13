@@ -97,7 +97,15 @@ public partial class MainViewModel
     {
         _ostView?.SyncLinkedRows();
         var ids = _ostSourceFile == _subtitleFileName && _ostViewGeneration == _ostDocumentGeneration ? _ostView?.LinkedIds() : null;
-        foreach (var line in Subtitles) { line.IsInOst = !line.IsReferenceOnly && (ids?.Contains(line.Id) ?? false); line.IsOstFilterExcluded = _customOstOnly && !line.IsInOst; }
+        var waveformChanged = false;
+        foreach (var line in Subtitles)
+        {
+            var isInOst = !line.IsReferenceOnly && (ids?.Contains(line.Id) ?? false);
+            waveformChanged |= line.IsInOst != isInOst;
+            line.IsInOst = isInOst;
+            line.IsOstFilterExcluded = _customOstOnly && !isInOst;
+        }
+        if (waveformChanged) AudioVisualizer?.InvalidateVisual();
         RefreshOstToolbar();
     }
 

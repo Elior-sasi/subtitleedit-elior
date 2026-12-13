@@ -133,6 +133,11 @@ jobs:
         working-directory: subtitleedit
         run: ..\custom\tools\subtitleedit-rtl-fixed\ost\apply-ost.ps1
 
+      - name: Show OST membership in waveform cue footers
+        shell: pwsh
+        working-directory: subtitleedit
+        run: python ../custom/tools/subtitleedit-rtl-fixed/ost/apply-waveform-ost-marker.py
+
       - name: Integrate reviewed script-to-subtitles workflow
         shell: pwsh
         working-directory: subtitleedit

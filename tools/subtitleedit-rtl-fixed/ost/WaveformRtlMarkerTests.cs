@@ -43,6 +43,64 @@ public partial class OstTableTests
     }
 
     [AvaloniaFact]
+    public void OstToggleUpdatesTheWaveformFooterWithBothRenderers()
+    {
+        var (window, vm) = ProEditor();
+        var original = vm.AudioVisualizer;
+        var showNumber = Se.Settings.Waveform.WaveformShowNumberAndDuration;
+        try
+        {
+            Se.Settings.Waveform.WaveformShowNumberAndDuration = true;
+            vm.Subtitles.Clear();
+            var row = ProRow(106, 1, 4, "שלום");
+            vm.Subtitles.Add(row);
+            ProSelect(vm, row);
+            foreach (var skia in new[] { false, true })
+            {
+                AudioVisualizer av = skia ? new SkiaAudioVisualizer() : new AudioVisualizer();
+                av.ZoomFactor = 1;
+                av.WavePeaks = new WavePeakData2(126, Enumerable.Repeat(new WavePeak2(200, -200), 1260).ToArray());
+                av.ShowParagraphText = false;
+                vm.AudioVisualizer = av;
+                var waveformWindow = new Window { Width = 800, Height = 200, Content = av };
+                try
+                {
+                    waveformWindow.Show();
+                    waveformWindow.UpdateLayout();
+                    av.SetPosition(0, vm.Subtitles.ToList(), 0, -1, new());
+                    av.AllSelectedParagraphs = new();
+                    av.SelectedParagraph = null;
+                    byte[] Capture()
+                    {
+                        Dispatcher.UIThread.RunJobs();
+                        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                        using var bitmap = waveformWindow.CaptureRenderedFrame()!;
+                        using var stream = new MemoryStream();
+                        bitmap.Save(stream, PngBitmapEncoderOptions.Default);
+                        return stream.ToArray();
+                    }
+
+                    var plain = Capture();
+                    vm.ShowOstTableCommand.Execute(null);
+                    Assert.True(row.IsInOst);
+                    Assert.NotEqual(plain, Capture());
+                    Assert.Equal("שלום", row.Text);
+                    vm.ShowOstTableCommand.Execute(null);
+                    Assert.False(row.IsInOst);
+                    Assert.Equal(plain, Capture());
+                }
+                finally { waveformWindow.Close(); }
+            }
+        }
+        finally
+        {
+            Se.Settings.Waveform.WaveformShowNumberAndDuration = showNumber;
+            vm.AudioVisualizer = original;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void NativeRtlFixDrawsPersistentWaveformBadgeAndRemoveClearsItWithBothRenderers()
     {
         var (window, vm) = ProEditor();
