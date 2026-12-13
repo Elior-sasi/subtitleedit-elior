@@ -113,7 +113,7 @@ internal static class CustomQc
     private static readonly Regex PunctuationBeforeSpaceCheck = new(
         @"(?<before>[\p{L}\p{M}\p{N}]) +(?<mark>[,.!?;:])(?!\.)", RegexOptions.Compiled);
     private static readonly Regex PunctuationAfterSpaceCheck = new(
-        @"(?<before>[\p{L}\p{M}\p{N}])(?<mark>[,.!?;:])(?=(?<after>\p{L}))", RegexOptions.Compiled);
+        @"(?<before>[\p{L}\p{M}\p{N}]) *(?<mark>[,.!?;:])(?=(?<after>\p{L}))", RegexOptions.Compiled);
     private static readonly Regex DirectionMarks = new(@"[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]", RegexOptions.Compiled);
 
     private static void CheckLineSpacing(string line, int lineNumber, Action<string, string> add)
