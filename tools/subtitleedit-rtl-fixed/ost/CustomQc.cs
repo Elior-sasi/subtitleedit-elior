@@ -122,7 +122,25 @@ internal static class CustomQc
                 if (limits.MaximumMs > 0 && duration > limits.MaximumMs) Add("duration", $"משך ארוך מדי: {duration:0} אלפיות שנייה");
                 if (limits.Cps > 0 && double.IsFinite(row.Cps) && row.Cps > limits.Cps) Add("reading", $"מהירות קריאה גבוהה: {row.Cps:0.0} תווים לשנייה (מקסימום {limits.Cps:0.0})");
             }
-            var lines = visible.Replace("\r", "").Split('\n');
+            var lines = visible.ReplaceLineEndings("\n").Split('\n');
+            // Inspect the visible line, ignoring existing directional marks at its edges.
+            // Ordinary spaces and tabs are flagged; hard spaces retain their separate diagnostic.
+            for (var index = 0; index < lines.Length; index++)
+            {
+                var line = lines[index].AsSpan();
+                var start = 0;
+                var end = line.Length - 1;
+                while (start <= end && IsDirectionMark(line[start])) start++;
+                while (end >= start && IsDirectionMark(line[end])) end--;
+                if (start > end) continue;
+                var leading = line[start] is ' ' or '\t';
+                var trailing = line[end] is ' ' or '\t';
+                if (leading || trailing)
+                {
+                    var where = leading && trailing ? "בתחילת השורה ובסופה" : leading ? "בתחילת השורה" : "בסוף השורה";
+                    Add("edge-space", $"רווח מיותר {where} (שורה {index + 1})");
+                }
+            }
             if (limits.Lines > 0 && lines.Length > limits.Lines) Add("length", $"יותר מ־{limits.Lines} שורות");
             if (limits.LineLength > 0 && lines.Any(l => StringInfo.ParseCombiningCharacters(l).Length > limits.LineLength)) Add("length", $"שורה ארוכה מ־{limits.LineLength} תווים");
             if (string.IsNullOrWhiteSpace(visible)) Add("empty", "כתובית ריקה");
@@ -161,6 +179,9 @@ internal static class CustomQc
         }
         return issues;
     }
+
+    private static bool IsDirectionMark(char ch) => ch is '\u061C' or '\u200E' or '\u200F'
+        or >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069';
 
     internal static List<string> CheckOst(IEnumerable<(string Time, string Text)> rows)
     {

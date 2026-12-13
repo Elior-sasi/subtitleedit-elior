@@ -117,6 +117,56 @@ public partial class MainViewModel
         }
     }
 
+    internal void OrganizeToolsMenu(MenuItem tools)
+    {
+        var hebrew = Se.Settings.General.Language.StartsWith("he", StringComparison.OrdinalIgnoreCase);
+        void Group(string name, string english, string hebrewCaption,
+            System.Windows.Input.ICommand[] commands, params string[] customCaptions)
+        {
+            var children = tools.Items.OfType<MenuItem>().Where(item =>
+                commands.Any(command => ReferenceEquals(item.Command, command)) ||
+                item.Header is TextBlock text && customCaptions.Contains(text.Text)).ToArray();
+            if (children.Length == 0) return;
+
+            var caption = hebrew ? hebrewCaption : english;
+            var submenu = new MenuItem { Name = name, Header = new TextBlock
+                { Text = caption, FlowDirection = hebrew ? FlowDirection.RightToLeft : FlowDirection.LeftToRight },
+                FlowDirection = FlowDirection.LeftToRight };
+            AutomationProperties.SetName(submenu, caption);
+            foreach (var child in children)
+            {
+                tools.Items.Remove(child);
+                submenu.Items.Add(child);
+            }
+            tools.Items.Add(submenu);
+        }
+
+        foreach (var separator in tools.Items.OfType<Separator>().ToArray()) tools.Items.Remove(separator);
+        Group("CustomToolsCleanup", "Text cleanup", "ניקוי טקסט", [
+            ShowToolsChangeCasingCommand, ShowToolsChangeFormattingCommand, ShowToolsRemoveTextForHearingImpairedCommand,
+            ShowToolsRemoveUnicodeCharactersCommand
+        ], "זיהוי והסרת ניקוד — ללא AI…");
+        Group("CustomToolsDelivery", "Delivery checks", "בדיקות למסירה", [
+            ShowToolsFixCommonErrorsCommand, ShowToolsFixNetflixErrorsCommand, ShowToolsAiReviewCommand
+        ], "רוחב טקסט ואזור בטוח — בדיקה…", "בדוק עקביות שמות ומונחים…", "דוח מסירה קצר…");
+        Group("CustomToolsReview", "Focused review", "סקירה ממוקדת", [],
+            "סקירה ממוקדת — ניגון שורות לבדיקה…", "קבע נקודת בדיקה לשינויים הבאים", "הקודמת לבדיקה", "הבאה לבדיקה");
+        Group("CustomToolsTiming", "Timing", "תזמון", [
+            ShowToolsAdjustDurationsCommand, ShowApplyDurationLimitsCommand, ShowBeautifyTimeCodesCommand,
+            ShowImproveTimeCodesCommand, ShowBridgeGapsCommand, ShowApplyMinGapCommand, SnapAllTimesToFramesCommand
+        ]);
+        Group("CustomToolsLines", "Split and organize subtitles", "פיצול וסידור כתוביות", [
+            ShowToolsMergeLinesWithSameTextCommand, ShowToolsMergeLinesWithSameTimeCodesCommand,
+            ShowToolsSplitBreakLongLinesCommand, ShowToolsMergeShortLinesCommand, ShowToolsMergeContinuationLinesCommand,
+            ShowToolsMergeTwoSubtitlesCommand, ShowSortByCommand, ShowToolsRenumberCommand
+        ]);
+        Group("CustomToolsFiles", "Files and conversion", "קבצים והמרה", [
+            ShowToolsBatchConvertCommand, ToolsMakeEmptyTranslationFromCurrentSubtitleCommand, ShowToolsJoinCommand,
+            ShowToolsSplitCommand, ShowToolsConvertActorsCommand, RenameActorCommand
+        ]);
+        Group("CustomToolsOst", "OST", "OST", [], "חיפוש בשורות OST…");
+    }
+
     // User actions must explain unmet prerequisites in a visible, accessible dialog.
     // Monitoring keeps its non-modal EnsureCustomProject path; no automatic save/AI call.
     private async Task RunCustomMenuAction(string title, Func<Task> action, bool saved, bool project, bool selection, Guid[] clickedIds, bool invalidAtClick)

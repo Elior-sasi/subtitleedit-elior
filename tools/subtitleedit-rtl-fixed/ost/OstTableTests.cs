@@ -131,6 +131,28 @@ public partial class OstTableTests
         if (expected == "✕") Assert.Contains("חשד AI", summary);
     }
 
+    [Theory]
+    [InlineData(" מילה", 1, "בתחילת השורה")]
+    [InlineData("מילה ", 1, "בסוף השורה")]
+    [InlineData("תקין\r\n<i>\u200F שלום\t\u202C</i>", 2, "בתחילת השורה ובסופה")]
+    [InlineData("מילה  מילה", 0, "")]
+    [InlineData("<font face=\"  Arial  \">מילה</font>\n\u00A0מילה\u00A0", 0, "")]
+    public void CustomQcFlagsOrdinarySpacesAtTheEdgesOfEachVisibleLine(string text, int line, string message)
+    {
+        var row = new Nikse.SubtitleEdit.Features.Main.MainHelpers.QcRow(Guid.NewGuid(), 3, text, TimeSpan.Zero, TimeSpan.FromSeconds(3), 10);
+        var issues = Nikse.SubtitleEdit.Features.Main.MainHelpers.CustomQc.Scan(new[] { row }, new(0, 0, 0, 0, 0, 0), [])
+            .Where(issue => issue.Kind == "edge-space");
+        if (line == 0) Assert.Empty(issues);
+        else
+        {
+            var issue = Assert.Single(issues);
+            Assert.Equal(row.Id, issue.RowId);
+            Assert.Contains(message, issue.Message);
+            Assert.Contains($"שורה {line})", issue.Message);
+        }
+        Assert.Equal(text, row.Text);
+    }
+
     [Fact]
     public void CustomQcDetectsNestedOverlapsAndRespectsExactGapLimit()
     {
@@ -197,7 +219,7 @@ public partial class OstTableTests
             var vm = (MainViewModel)main.DataContext!; window.SuppressSaveChangesPromptOnClose(vm);
             Se.Settings.General.CurrentProfile = "בדיקת לקוח";
             Se.Settings.Tools.CustomQc = new(); Se.Settings.Tools.CustomQc.GlossariesByProfile["בדיקת לקוח"] = "שם=חלופה";
-            var row = new SubtitleLineViewModel { Number = 1, Text = "חלופה [שלום\u200F", StartTime = TimeSpan.FromSeconds(1), EndTime = TimeSpan.FromSeconds(3), IsInOst = true };
+            var row = new SubtitleLineViewModel { Number = 1, Text = " חלופה [שלום\u200F", StartTime = TimeSpan.FromSeconds(1), EndTime = TimeSpan.FromSeconds(3), IsInOst = true };
             var original = row.Text;
             var comment = new SubtitleLineViewModel { Number = 2, Text = "הערה [\u200F!!", IsComment = true };
             vm.Subtitles.Clear(); vm.Subtitles.Add(row); vm.Subtitles.Add(comment);
@@ -211,6 +233,8 @@ public partial class OstTableTests
             Assert.Contains("✓", row.NumberDisplay); Assert.Contains("⚠", row.NumberDisplay);
             Assert.Contains("מונח לא אחיד", row.AccessibleErrorText);
             Assert.Contains(vm.CustomQcIssues, i => i.Kind == "term");
+            Assert.Contains(vm.CustomQcIssues, i => i.Kind == "edge-space");
+            Assert.Contains("רווח מיותר בתחילת השורה", row.AccessibleErrorText);
             Assert.Contains("שמות ✕", row.NumberDisplay);
             Assert.StartsWith("✕", row.CustomNameSummary);
             Assert.Empty(comment.CustomNameSummary);
@@ -965,6 +989,14 @@ public partial class OstTableTests
             var vm = (MainViewModel)main.DataContext!; window.SuppressSaveChangesPromptOnClose(vm);
             var menu = vm.Menu;
             var native = menu.Items.OfType<MenuItem>().First().Items.OfType<MenuItem>().First();
+            var tools = Assert.Single(menu.Items.OfType<MenuItem>(), i => Equals(i.Header, Se.Language.Main.Menu.Tools));
+            var video = Assert.Single(menu.Items.OfType<MenuItem>(), i => Equals(i.Header, Se.Language.Main.Menu.Video));
+            Assert.DoesNotContain(tools.Items.OfType<MenuItem>(), i => i.Name == "CustomTrackExtractorMenuItem");
+            Assert.Single(video.Items.OfType<MenuItem>(), i => i.Name == "CustomTrackExtractorMenuItem");
+            Assert.Contains(tools.Items.OfType<MenuItem>(), i => ReferenceEquals(i.Command, vm.ListErrorsCommand));
+            var cleanup = Assert.Single(tools.Items.OfType<MenuItem>(), i => i.Name == "CustomToolsCleanup");
+            Assert.Contains(cleanup.Items.OfType<MenuItem>(), i => ReferenceEquals(i.Command, vm.ShowToolsRemoveUnicodeCharactersCommand));
+            Assert.InRange(tools.Items.OfType<MenuItem>().Count(), 2, 12);
             var checkedItems = 0; var customHeaders = 0;
             void CheckMenu(MenuItem parent)
             {

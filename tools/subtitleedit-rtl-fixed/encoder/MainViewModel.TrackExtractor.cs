@@ -15,7 +15,7 @@ namespace Nikse.SubtitleEdit.Features.Main;
 
 public partial class MainViewModel
 {
-    internal void AddTrackExtractorMenu(MenuItem tools)
+    internal void AddTrackExtractorMenu(MenuItem video)
     {
         const string caption = "מחלץ רצועות…";
         var item = new MenuItem { Name = "CustomTrackExtractorMenuItem", Header = MenuCaption(caption),
@@ -26,7 +26,7 @@ public partial class MainViewModel
             try { await OpenTrackExtractor(); }
             catch (Exception) { ShowStatus("לא ניתן לפתוח את מחלץ הרצועות.", 8000); }
         };
-        tools.Items.Add(item);
+        video.Items.Insert(1, item);
     }
 
     private async Task OpenTrackExtractor()

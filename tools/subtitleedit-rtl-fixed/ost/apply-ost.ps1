@@ -480,7 +480,29 @@ $text = $text.Replace($needle, $needle + @'
             menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, l.Translate)),
             menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, l.Tools)),
             menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, l.Options)));
-        vm.AddTrackExtractorMenu(menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, l.Tools)));
+        vm.OrganizeToolsMenu(menuItemTools);
+        vm.AddTrackExtractorMenu(menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, l.Video)));
+'@)
+$needle = @'
+        foreach (var item in menu.Items.OfType<MenuItem>())
+        {
+            item.InputGesture = GetKeyGesture(availableShortcuts, item.Command);
+
+            foreach (var subItem in item.Items.OfType<MenuItem>())
+            {
+                subItem.InputGesture = GetKeyGesture(availableShortcuts, subItem.Command);
+            }
+        }
+'@
+if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'Nested menu shortcut anchor changed.' }
+$text = $text.Replace($needle, @'
+        void Visit(MenuItem item)
+        {
+            item.InputGesture = GetKeyGesture(availableShortcuts, item.Command);
+            foreach (var child in item.Items.OfType<MenuItem>()) Visit(child);
+        }
+
+        foreach (var item in menu.Items.OfType<MenuItem>()) Visit(item);
 '@)
 Set-Content $path $text -Encoding utf8
 
