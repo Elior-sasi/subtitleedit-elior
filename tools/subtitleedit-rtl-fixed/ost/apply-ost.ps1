@@ -377,7 +377,43 @@ $text = (Get-Content $path -Raw).Replace("`r`n", "`n")
 # Route the regular New action, including its toolbar button and shortcut.
 $needle = "    private async Task CommandFileNew()`n    {"
 if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'New subtitle command anchor changed upstream.' }
-$text = $text.Replace($needle, $needle + "`n        if (Se.Settings.Tools.OpenNewSubtitleInSeparateWindow)`n        {`n            CommandFileNewWindow();`n            return;`n        }`n")
+$text = $text.Replace($needle, $needle + @'
+
+        if (Se.Settings.Tools.OpenNewSubtitleInSeparateWindow)
+        {
+            try { Layout.MainWindowFactory.OpenNewWindow(startEmpty: true); }
+            catch (Exception ex)
+            {
+                Se.LogError(ex, "Open empty subtitle window failed");
+                ShowStatus("לא ניתן לפתוח חלון כתוביות חדש.", 8000);
+            }
+            return;
+        }
+
+'@)
+$needle = '    internal void OnLoaded()'
+if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'New window startup anchor changed upstream.' }
+$text = $text.Replace($needle, "    internal bool CustomStartWithEmptySubtitle { get; set; }`n`n" + $needle)
+$needle = '        if (Program.FileOpenedViaActivation &&'
+if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'File activation anchor changed upstream.' }
+$text = $text.Replace($needle, @'
+        if (CustomStartWithEmptySubtitle)
+        {
+            // New subtitle documents do not reopen the last file or claim startup activation.
+        }
+        else if (Program.FileOpenedViaActivation &&
+'@)
+$factory = 'src/ui/Features/Main/Layout/MainWindowFactory.cs'
+$factoryText = (Get-Content $factory -Raw).Replace("`r`n", "`n")
+foreach ($pair in @(
+    @{ Old = 'public static Window Create(bool isPrimary)'; New = 'public static Window Create(bool isPrimary, bool startEmpty = false)' },
+    @{ Old = '        var mainView = new MainView();'; New = "        var mainView = new MainView();`n        if (startEmpty && mainView.DataContext is MainViewModel vm) vm.CustomStartWithEmptySubtitle = true;" },
+    @{ Old = "public static void OpenNewWindow()`n    {`n        var window = Create(isPrimary: false);"; New = "public static void OpenNewWindow() => OpenNewWindow(false);`n`n    internal static void OpenNewWindow(bool startEmpty)`n    {`n        var window = Create(isPrimary: false, startEmpty: startEmpty);" }
+)) {
+    if (([regex]::Matches($factoryText, [regex]::Escape($pair.Old))).Count -ne 1) { throw 'Empty subtitle window factory anchor changed upstream.' }
+    $factoryText = $factoryText.Replace($pair.Old, $pair.New)
+}
+Set-Content $factory $factoryText -Encoding utf8
 $start = $text.IndexOf('    private void WaveformSetEnd()')
 $end = $text.IndexOf('    [RelayCommand]', $start)
 if ($start -lt 0 -or $end -lt 0) { throw 'Stamp-end method anchor changed upstream.' }
