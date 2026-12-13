@@ -105,6 +105,70 @@ internal static class CustomQc
         return correct.Count == 0 ? "" : "✓ שמות תואמים למדריך: " + string.Join(", ", correct.Distinct());
     }
 
+    private static readonly Regex ProtectedSpacingTokens = new(
+        @"(?:[a-z][a-z0-9+.-]*://|\bwww\.)[^\s<>""']+|[^\s<>""']+@[^\s<>""'@]+\.[a-z]{2,}",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex InternalSpaces = new(@"(?<=\S)[ \t]+(?=\S)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex PunctuationBeforeSpaceCheck = new(
+        @"(?<before>[\p{L}\p{M}\p{N}]) +(?<mark>[,.!?;:])(?!\.)", RegexOptions.Compiled);
+    private static readonly Regex PunctuationAfterSpaceCheck = new(
+        @"(?<before>[\p{L}\p{M}\p{N}])(?<mark>[,.!?;:])(?=(?<after>\p{L}))", RegexOptions.Compiled);
+    private static readonly Regex DirectionMarks = new(@"[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]", RegexOptions.Compiled);
+
+    private static void CheckLineSpacing(string line, int lineNumber, Action<string, string> add)
+    {
+        var text = DirectionMarks.Replace(line, "");
+        var multipleSpaces = false;
+        var tab = false;
+        foreach (Match match in InternalSpaces.Matches(text))
+        {
+            if (match.Value.Contains('\t')) tab = true;
+            else if (match.Length >= 2) multipleSpaces = true;
+        }
+        if (multipleSpaces) add("spacing", $"רווח כפול בשורה {lineNumber}");
+        if (tab) add("spacing", $"טאב בתוך שורה {lineNumber}");
+
+        var before = PunctuationBeforeSpaceCheck.Matches(text);
+        var after = PunctuationAfterSpaceCheck.Matches(text);
+        if (before.Count == 0 && after.Count == 0) return;
+
+        var protectedTokens = ProtectedSpacingTokens.Matches(text);
+        bool IsInsideAddress(int index) => protectedTokens.Cast<Match>().Any(x => index >= x.Index && index < x.Index + x.Length);
+        static bool IsHebrew(char ch) => ch is >= '\u0590' and <= '\u05FF';
+        static string MarkName(char mark) => mark switch
+        {
+            ',' => "פסיק", '.' => "נקודה", '?' => "סימן שאלה", '!' => "סימן קריאה", ':' => "נקודתיים",
+            _ => "נקודה ופסיק"
+        };
+
+        var markedBefore = new HashSet<char>();
+        foreach (Match match in before)
+        {
+            var mark = match.Groups["mark"];
+            var left = match.Groups["before"].Value[0];
+            var punctuation = mark.Value[0];
+            // In some languages an ordinary space before these signs may be intentional.
+            if (punctuation is not (',' or '.') && !IsHebrew(left)) continue;
+            if (char.IsDigit(left) && mark.Index + 1 < text.Length && char.IsDigit(text[mark.Index + 1])) continue;
+            if (!IsInsideAddress(mark.Index) && markedBefore.Add(punctuation))
+                add("spacing", $"רווח לפני {MarkName(punctuation)} בשורה {lineNumber}");
+        }
+
+        var markedAfter = new HashSet<char>();
+        foreach (Match match in after)
+        {
+            var mark = match.Groups["mark"];
+            var left = match.Groups["before"].Value[0];
+            var right = match.Groups["after"].Value[0];
+            var punctuation = mark.Value[0];
+            // Dots within Latin tokens may be domain names, file names, or abbreviations.
+            if (punctuation == '.' && !(IsHebrew(left) && IsHebrew(right))) continue;
+            if (!IsInsideAddress(mark.Index) && markedAfter.Add(punctuation))
+                add("spacing", $"חסר רווח אחרי {MarkName(punctuation)} בשורה {lineNumber}");
+        }
+    }
+
     internal static List<QcIssue> Scan(IReadOnlyList<QcRow> rows, QcLimits limits, IReadOnlyList<QcTerm> terms)
     {
         var issues = new List<QcIssue>();
@@ -127,6 +191,7 @@ internal static class CustomQc
             // Ordinary spaces and tabs are flagged; hard spaces retain their separate diagnostic.
             for (var index = 0; index < lines.Length; index++)
             {
+                CheckLineSpacing(lines[index], index + 1, Add);
                 var line = lines[index].AsSpan();
                 var start = 0;
                 var end = line.Length - 1;

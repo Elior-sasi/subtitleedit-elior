@@ -152,6 +152,31 @@ public partial class OstTableTests
         Assert.Equal(text, row.Text);
     }
 
+    [Theory]
+    [InlineData("שלום  עולם.", "רווח כפול בשורה 1")]
+    [InlineData("שלום\tעולם.", "טאב בתוך שורה 1")]
+    [InlineData("תקין\r\n<i>שלום , עולם.</i>", "רווח לפני פסיק בשורה 2")]
+    [InlineData("שלום,\u200Fעולם", "חסר רווח אחרי פסיק בשורה 1")]
+    [InlineData("א,ב?ג", "חסר רווח אחרי פסיק בשורה 1|חסר רווח אחרי סימן שאלה בשורה 1")]
+    [InlineData("שלום.עולם", "חסר רווח אחרי נקודה בשורה 1")]
+    [InlineData("שָׁלוֹם !", "רווח לפני סימן קריאה בשורה 1")]
+    [InlineData("שלום ,עולם", "רווח לפני פסיק בשורה 1|חסר רווח אחרי פסיק בשורה 1")]
+    [InlineData(" close but not quite. ", "")]
+    [InlineData("השעה 12:40, המחיר 3.14 או 1,000.", "")]
+    [InlineData("Voir https://example.com/a,b?q=bonjour!monde et www.example.org\nמייל: א@example.com", "")]
+    [InlineData("U.S. v1.5 SubtitleEdit.exe example.org Bonjour !", "")]
+    [InlineData("<font face=\"A  B\">Oui\u202F!ֿ</font>\nלא\u00A0נשבר", "")]
+    [InlineData("שלום ... עולם", "")]
+    public void CustomQcExplainsInlineSpacingWithoutRewriting(string text, string messages)
+    {
+        var row = new Nikse.SubtitleEdit.Features.Main.MainHelpers.QcRow(Guid.NewGuid(), 234, text, TimeSpan.Zero, TimeSpan.FromSeconds(3), 10);
+        var issues = Nikse.SubtitleEdit.Features.Main.MainHelpers.CustomQc.Scan(new[] { row }, new(0, 0, 0, 0, 0, 0), [])
+            .Where(issue => issue.Kind == "spacing").ToArray();
+        Assert.Equal(messages.Split('|', StringSplitOptions.RemoveEmptyEntries), issues.Select(issue => issue.Message));
+        Assert.All(issues, issue => Assert.Equal(row.Id, issue.RowId));
+        Assert.Equal(text, row.Text);
+    }
+
     [Fact]
     public void CustomQcDetectsNestedOverlapsAndRespectsExactGapLimit()
     {
@@ -251,6 +276,9 @@ public partial class OstTableTests
             Assert.All(menu.Items.OfType<MenuItem>(), item => Assert.Equal(FlowDirection.RightToLeft, Assert.IsType<TextBlock>(item.Header).FlowDirection));
             vm.SelectCustomQcIssue(vm.CustomQcIssues[0]); Assert.Same(row, vm.SubtitleGrid.SelectedItem);
             menu.Hide();
+            row.Text = "שלום , עולם";
+            Call(vm, "CustomQcTick", new object(), EventArgs.Empty);
+            Assert.Equal("רווח לפני פסיק בשורה 1", selectedDiagnostic.Text);
             row.Text = "שלום עולם.";
             Call(vm, "CustomQcTick", new object(), EventArgs.Empty);
             Assert.DoesNotContain("⚠", row.NumberDisplay); Assert.Contains("✓", row.NumberDisplay);
