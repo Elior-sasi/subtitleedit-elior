@@ -316,11 +316,11 @@ $text = $text.Replace($needle, $needle + @'
         {
             Name = "CustomSelectedSubtitleQc",
             FlowDirection = FlowDirection.RightToLeft,
-            TextWrapping = TextWrapping.Wrap,
+            TextWrapping = TextWrapping.NoWrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxLines = 2,
+            MaxLines = 1,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(0, 3, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
             FontSize = UiUtil.ScaledFontSize(12),
             [UiUtil.DesignFontSizeProperty] = 12,
         };
@@ -328,7 +328,7 @@ $text = $text.Replace($needle, $needle + @'
         qcSummary.Bind(Visual.IsVisibleProperty, new Binding(qcSummaryPath)
             { Source = vm, Converter = Avalonia.Data.Converters.StringConverters.IsNotNullOrEmpty, FallbackValue = false });
         qcSummary.Bind(ToolTip.TipProperty, new Binding(qcSummaryPath) { Source = vm });
-        // Reserve room for both lines even when the message is hidden, so typing
+        // Reserve room for one compact line even when the message is hidden, so typing
         // does not move or resize either editor.
         var qcRow = Grid.GetRow(textEditor);
         foreach (var child in textEditGrid.Children)
@@ -339,7 +339,7 @@ $text = $text.Replace($needle, $needle + @'
                 Grid.SetRow(child, row + 1);
             }
         }
-        textEditGrid.RowDefinitions.Insert(qcRow, new RowDefinition(new GridLength(UiUtil.ScaledFontSize(36) + 3)));
+        textEditGrid.RowDefinitions.Insert(qcRow, new RowDefinition(new GridLength(UiUtil.ScaledFontSize(18))));
         Grid.SetRow(qcSummary, qcRow);
         Grid.SetColumnSpan(qcSummary, 3);
         textEditGrid.Children.Add(qcSummary);
