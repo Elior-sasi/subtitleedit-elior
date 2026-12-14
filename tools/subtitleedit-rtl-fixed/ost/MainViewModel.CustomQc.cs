@@ -146,10 +146,15 @@ public partial class MainViewModel
         _customQcIssues = CustomQc.Scan(rows, new(g.SubtitleLineMaximumLength, g.MaxNumberOfLines, g.SubtitleMaximumCharactersPerSeconds,
             g.SubtitleMinimumDisplayMilliseconds, g.SubtitleMaximumDisplayMilliseconds, g.MinimumBetweenLines.GetMilliseconds()), terms);
         var localNames = CurrentLocalNameSuggestions().GroupBy(h => h.RowId).ToDictionary(g => g.Key, g => string.Join("\n", g.Take(3).Select(h => h.Message)));
-        var byRow = _customQcIssues.GroupBy(i => i.RowId).ToDictionary(x => x.Key, x => string.Join("\n", x.Select(i => i.Message).Distinct()));
+        var byRow = _customQcIssues.ToLookup(i => i.RowId);
         foreach (var row in Subtitles)
         {
-            row.CustomQcSummary = byRow.GetValueOrDefault(row.Id, string.Empty);
+            var issues = byRow[row.Id];
+            row.CustomQcSummary = string.Join("\n", issues.Select(i => i.Message).Distinct());
+            row.CustomEditorQcSummary = string.Join("\n", issues.Where(i => i.Kind != "reading").Select(i => i.Message).Distinct());
+            row.CustomReadingSpeedTip = issues.Any(i => i.Kind == "reading")
+                ? $"{row.CharactersPerSecond:0.#} תווים לשנייה, המקסימום הוא {g.SubtitleMaximumCharactersPerSeconds:0.#}"
+                : null;
             row.CustomNameSummary = row.IsReferenceOnly || row.IsComment || row.IsDefault
                 ? string.Empty : CustomQc.CombineNameSummaries(CustomQc.NameSummary(row.Text, terms),
                     CustomQc.DetectedNameSummary(row.Text, ActiveProfile?.Guide ?? "", detected));

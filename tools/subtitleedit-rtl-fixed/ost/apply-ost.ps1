@@ -241,6 +241,12 @@ $fields = @'
     [NotifyPropertyChangedFor(nameof(NumberDisplay))]
     [NotifyPropertyChangedFor(nameof(AccessibleErrorText))]
     private string _customQcSummary = string.Empty;
+
+    [ObservableProperty]
+    private string _customEditorQcSummary = string.Empty;
+
+    [ObservableProperty]
+    private string? _customReadingSpeedTip;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NumberDisplay))]
     [NotifyPropertyChangedFor(nameof(AccessibleErrorText))]
@@ -303,7 +309,9 @@ $needle = '        textEditGrid.Add(buttonPanel, 1, 2);'
 if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'Selected subtitle QC display anchor changed.' }
 $text = $text.Replace($needle, $needle + @'
 
-        var qcSummaryPath = nameof(vm.SelectedSubtitle) + "." + nameof(SubtitleLineViewModel.CustomQcSummary);
+        var qcSummaryPath = nameof(vm.SelectedSubtitle) + "." + nameof(SubtitleLineViewModel.CustomEditorQcSummary);
+        textCharsSecLabel.Bind(ToolTip.TipProperty, new Binding(nameof(vm.SelectedSubtitle) + "." +
+            nameof(SubtitleLineViewModel.CustomReadingSpeedTip)) { Source = vm });
         var qcSummary = new TextBlock
         {
             Name = "CustomSelectedSubtitleQc",
