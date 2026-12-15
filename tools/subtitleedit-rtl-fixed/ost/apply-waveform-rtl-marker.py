@@ -96,11 +96,18 @@ patch(classic_file, [
 
 patch(target / 'SkiaAudioVisualizer.cs', [
     ('        f.UnwrapText = settings.Waveform.WaveformUnwrapText;', '        f.UnwrapText = settings.Waveform.WaveformUnwrapText;\n        f.CustomRtlMarkerAtBottom = settings.Waveform.CustomRtlMarkerAtBottom;'),
-    ('    public bool UnwrapText;', '    public bool UnwrapText;\n    public bool CustomRtlMarkerAtBottom;'),
     ('                IsSelected = _selectedInView.Contains(p),', '''                IsSelected = _selectedInView.Contains(p),
                 HasRtlControls = WaveformRtlMarker.HasRtlControls(showOriginal ? p.OriginalText : p.Text),'''),
+])
+# rc5 moved the render-frame data out of the visualizer source.
+skia_frame = target / 'SkiaWaveformFrame.cs'
+if not skia_frame.is_file():
+    skia_frame = target / 'SkiaAudioVisualizer.cs'
+patch(skia_frame, [
+    ('    public bool UnwrapText;', '    public bool UnwrapText;\n    public bool CustomRtlMarkerAtBottom;'),
     ('    public bool IsSelected;\n    public IReadOnlyList<string> Lines;', '    public bool IsSelected;\n    public bool HasRtlControls;\n    public IReadOnlyList<string> Lines;'),
 ])
+
 
 # Keep the original track's explicit color when the upstream overload exists.
 skia_file = target / 'SkiaWaveformRenderer.cs'
