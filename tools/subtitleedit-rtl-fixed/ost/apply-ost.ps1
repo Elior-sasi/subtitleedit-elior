@@ -137,6 +137,35 @@ if (-not $text.Contains($needle)) { throw 'New document anchor changed.' }
 $text = $text.Replace($needle, $needle + "`n        NewOstDocument();")
 Set-Content $path $text -Encoding utf8
 
+# Carry OST history alongside native snapshots and their copies, without changing save tracking.
+$historyPatches = @(
+    @{ Path = 'src/ui/Logic/UndoRedo/UndoRedoItem.cs'; Anchor = '    public long VideoOffsetInMs { get; set; }'; After = @'
+    internal MainViewModel.OstUndoState? CustomOstUndoState { get; set; }
+    internal int CustomOstDocumentGeneration { get; set; }
+'@
+    },
+    @{ Path = 'src/ui/Logic/UndoRedo/UndoRedoItem.cs'; Anchor = '            VideoOffsetInMs = item.VideoOffsetInMs,'; After = @'
+            CustomOstUndoState = item.CustomOstUndoState,
+            CustomOstDocumentGeneration = item.CustomOstDocumentGeneration,
+'@
+    },
+    @{ Path = 'src/ui/Features/Main/MainViewModel.cs'; Anchor = '            VideoOffsetInMs = Se.Settings.General.CurrentVideoOffsetInMs,'; After = @'
+            CustomOstUndoState = IsCurrentOstUndoState(_ostUndoState) ? _ostUndoState : null,
+            CustomOstDocumentGeneration = _ostDocumentGeneration,
+'@
+    },
+    @{ Path = 'src/ui/Features/Main/MainViewModel.cs'; Anchor = '        RestoreOriginalState(undoRedoObject);'; After = '        RestoreOstUndoState(undoRedoObject);' },
+    @{ Path = 'src/ui/Features/Main/MainViewModel.cs'; Anchor = '            hash = hash * 23 + Se.Settings.General.CurrentVideoOffsetInMs.GetHashCode();'; After = '            if (IsCurrentOstUndoState(_ostUndoState)) hash = hash * 23 + _ostUndoState!.Revision;' }
+)
+foreach ($patch in $historyPatches) {
+    $text = Get-Content $patch.Path -Raw
+    if (([regex]::Matches($text, [regex]::Escape($patch.Anchor))).Count -ne 1) {
+        throw "OST undo anchor changed: $($patch.Anchor)"
+    }
+    $text = $text.Replace($patch.Anchor, $patch.Anchor + "`n" + $patch.After)
+    Set-Content $patch.Path $text -Encoding utf8
+}
+
 # A display-only marker shares the existing number column, preserving saved widths/order.
 $path = 'src/ui/Features/Main/SubtitleLineViewModel.cs'
 $text = Get-Content $path -Raw

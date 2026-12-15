@@ -1,4 +1,4 @@
-// Plugin.cs — Avalonia UI: App + data models + MainWindow
+﻿// Plugin.cs — Avalonia UI: App + data models + MainWindow
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -192,6 +192,29 @@ namespace Nikse.SubtitleEdit.Features.Tools.OstTable
         internal Task ExportWordAsync() => BtnExport_ClickAsync();
         internal Task SaveProjectAsync() => BtnSave_ClickAsync();
         internal Task OpenProjectAsync() => BtnLoad_ClickAsync();
+        internal int OstProjectRevision { get; private set; }
+
+        internal OstItemVm[] CaptureMembershipRows() => _ostItems.ToArray();
+
+        internal void RestoreMembershipRows(OstItemVm[] from, OstItemVm[] to)
+        {
+            // Reconcile only rows affected by the history step. Retain the objects so
+            // notes on unaffected rows and notes on a removed/restored row survive.
+            var desired = to.ToHashSet();
+            var previous = from.ToHashSet();
+            foreach (var row in from)
+                if (!desired.Contains(row)) _ostItems.Remove(row);
+
+            var attached = LinkedIds();
+            for (var i = 0; i < to.Length; i++)
+            {
+                var row = to[i];
+                if (previous.Contains(row) || _ostItems.Contains(row)) continue;
+                if (row.SourceId is Guid id && !attached.Add(id)) continue;
+                _ostItems.Insert(Math.Min(i, _ostItems.Count), row);
+            }
+        }
+
         internal HashSet<Guid> LinkedIds() => _ostItems.Where(r => r.SourceId.HasValue).Select(r => r.SourceId!.Value).ToHashSet();
 
         internal void RemoveMainSelection()
@@ -803,6 +826,7 @@ namespace Nikse.SubtitleEdit.Features.Tools.OstTable
 
         private void ApplyProjectState(ProjectState st)
         {
+            OstProjectRevision++;
             _txtTitle.Text   = st.ProjectTitle;
             _txtSeason.Text  = st.Season;
             _txtEpisode.Text = st.Episode;

@@ -19,6 +19,63 @@ namespace UITests.Features.Main;
 
 public partial class OstTableTests
 {
+    [AvaloniaFact]
+    public void BulkOstToggleIsOneNativeUndoStepAndKeepsExistingNotes()
+    {
+        var (window, vm) = ProEditor();
+        try
+        {
+            var first = ProRow(1, 1, 3, "ראשונה");
+            var second = ProRow(2, 4, 6, "שנייה");
+            var third = ProRow(3, 7, 9, "שלישית");
+            vm.Subtitles.Add(first);
+            vm.Subtitles.Add(second);
+            vm.Subtitles.Add(third);
+            ProSelect(vm, first);
+            vm.ShowOstTableCommand.Execute(null);
+            var view = Field<OstTableView>(vm, "_ostView");
+            var entries = Field<ObservableCollection<OstItemVm>>(view, "_ostItems");
+            Assert.Single(entries).Notes = "הערה קיימת";
+
+            second.Text = "שנייה ערוכה";
+            vm.SubtitleGrid.SelectionMode = SelectionMode.Multiple;
+            ProSelect(vm, first, second, third);
+            vm.ShowOstTableCommand.Execute(null);
+            Assert.Equal(3, entries.Count);
+            Assert.All(vm.Subtitles, row => Assert.True(row.IsInOst));
+
+            vm.UndoCommand.Execute(null);
+            Assert.Equal("הערה קיימת", Assert.Single(entries).Notes);
+            Assert.Equal(new[] { first.Id }, vm.Subtitles.Where(r => r.IsInOst).Select(r => r.Id));
+            Assert.Equal("שנייה ערוכה", vm.Subtitles[1].Text);
+
+            vm.UndoCommand.Execute(null);
+            Assert.Single(entries);
+            Assert.Equal("שנייה", vm.Subtitles[1].Text);
+
+            vm.RedoCommand.Execute(null);
+            Assert.Equal("שנייה ערוכה", vm.Subtitles[1].Text);
+            Assert.Single(entries);
+            vm.RedoCommand.Execute(null);
+            Assert.Equal(3, entries.Count);
+
+            ProSelect(vm, vm.Subtitles.ToArray());
+            vm.ShowOstTableCommand.Execute(null);
+            Assert.Empty(entries);
+            vm.UndoCommand.Execute(null);
+            Assert.Equal(new[] { first.Id, second.Id, third.Id }, entries.Select(r => r.SourceId!.Value));
+            Assert.Equal("הערה קיימת", entries[0].Notes);
+            Assert.All(vm.Subtitles, row => Assert.True(row.IsInOst));
+            vm.RedoCommand.Execute(null);
+            Assert.Empty(entries);
+            Assert.All(vm.Subtitles, row => Assert.False(row.IsInOst));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [Theory]
     [InlineData("רציתי לדבר איתך, אבל כבר הלכת הביתה.", 42, 25, "רציתי לדבר איתך,\nאבל כבר הלכת הביתה.")]
     [InlineData("זה כל מה שאני רוצה לומר לך", 42, 30, "זה כל מה שאני רוצה לומר לך")]

@@ -13,6 +13,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Nikse.SubtitleEdit.Features.Tools.OstTable;
 using Nikse.SubtitleEdit.Logic;
+using Nikse.SubtitleEdit.Logic.UndoRedo;
 
 namespace Nikse.SubtitleEdit.Features.Main;
 
@@ -29,7 +30,72 @@ public partial class MainViewModel
     public string OstToolbarText => _ostToolbarText;
     public string OstActionName => _ostActionName;
 
-    internal void NewOstDocument() { _ostDocumentGeneration++; _customOstOnly = false; }
+    internal sealed record OstUndoState(OstTableView View, int ProjectRevision, int Revision, OstItemVm[] Rows);
+    private OstUndoState? _ostUndoState;
+    private OstUndoState? _ostUndoBaseline;
+    private int _ostUndoRevision;
+
+    internal void NewOstDocument()
+    {
+        _ostDocumentGeneration++;
+        _customOstOnly = false;
+        _ostUndoState = null;
+        _ostUndoBaseline = null;
+    }
+
+    private bool IsCurrentOstUndoState(OstUndoState? state) =>
+        state is not null && ReferenceEquals(state.View, _ostView) &&
+        state.ProjectRevision == state.View.OstProjectRevision &&
+        _ostViewGeneration == _ostDocumentGeneration;
+
+    private void ChangeOstMembership(Action change)
+    {
+        var view = _ostView!;
+        view.SyncLinkedRows();
+        var beforeRows = view.CaptureMembershipRows();
+        change();
+        var afterRows = view.CaptureMembershipRows();
+        if (!beforeRows.ToHashSet().SetEquals(afterRows))
+        {
+            // The native hash revision still describes the before state here.
+            // Record any pending subtitle edit first, then one step for the whole selection.
+            var before = MakeUndoRedoObject("לפני שינוי סימוני OST");
+            if (_undoRedoManager.UndoList.LastOrDefault()?.Hash != before.Hash)
+                _undoRedoManager.Do(before);
+
+            if (!IsCurrentOstUndoState(_ostUndoBaseline))
+                _ostUndoBaseline = new(view, view.OstProjectRevision, 0, beforeRows);
+            _ostUndoState = new(view, view.OstProjectRevision, ++_ostUndoRevision, afterRows);
+            _undoRedoManager.Do(MakeUndoRedoObject("שינוי סימוני OST"));
+        }
+
+        RefreshOstMarkers();
+        view.TrySave();
+    }
+
+    private void RestoreOstUndoState(UndoRedoItem item)
+    {
+        if (item.CustomOstDocumentGeneration != _ostDocumentGeneration ||
+            (_ostSourceFile ?? string.Empty) != (_subtitleFileName ?? string.Empty) || !IsCurrentOstUndoState(_ostUndoBaseline))
+            return;
+
+        // Native history normalizes an untitled document's null path to an empty string.
+        if (_ostSourceFile == null && _subtitleFileName == string.Empty) _subtitleFileName = null;
+
+        var from = IsCurrentOstUndoState(_ostUndoState) ? _ostUndoState! : _ostUndoBaseline!;
+        var to = item.CustomOstUndoState ?? _ostUndoBaseline!;
+        if (IsCurrentOstUndoState(from) && IsCurrentOstUndoState(to) && !ReferenceEquals(from, to))
+        {
+            to.View.RestoreMembershipRows(from.Rows, to.Rows);
+            _ostUndoState = item.CustomOstUndoState;
+            RefreshOstMarkers();
+            to.View.TrySave();
+        }
+        else
+        {
+            RefreshOstMarkers();
+        }
+    }
 
     // OST never takes any editor space. This hook only restores row membership.
     internal Control MakeOstHost(Control editor)
@@ -128,19 +194,18 @@ public partial class MainViewModel
         if (selected.Count == 0) { ShowStatus("סמן כתובית ברשימה תחילה."); return; }
         _ostView!.SyncLinkedRows();
         var included = _ostView.LinkedIds();
-        if (selected.All(line => included.Contains(line.Id))) _ostView.RemoveMainSelection();
-        else _ostView.AddMainSelection();
-        RefreshOstMarkers();
-        _ostView.TrySave();
+        ChangeOstMembership(() =>
+        {
+            if (selected.All(line => included.Contains(line.Id))) _ostView.RemoveMainSelection();
+            else _ostView.AddMainSelection();
+        });
     }
 
     [RelayCommand]
     private void RemoveSelectedFromOst()
     {
         if (!EnsureOstProject()) return;
-        _ostView!.RemoveMainSelection();
-        RefreshOstMarkers();
-        _ostView.TrySave();
+        ChangeOstMembership(_ostView!.RemoveMainSelection);
     }
 
     [RelayCommand]
