@@ -41,6 +41,7 @@ function ExactVideo([string]$text, [string]$needle, [string]$replacement) {
     if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw "Video frame controls anchor changed upstream: $needle" }
     return $text.Replace($needle, $replacement)
 }
+$transportRow = if ($text.Contains('_gridProgress.Add(control, 2, column);')) { 2 } else { 0 }
 $text = ExactVideo $text '        private readonly StackPanel _panelVolume;' @'
         private readonly StackPanel _panelVolume;
         private Control? _customFrameControls;
@@ -58,10 +59,11 @@ $text = ExactVideo $text '        private readonly StackPanel _panelVolume;' @'
             var frameColumn = _gridProgress.ColumnDefinitions.Count;
             _gridProgress.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
             _customFrameControls.Margin = previousType == null ? new Thickness(0) : new Thickness(3, 0, 0, 0);
-            _gridProgress.Add(_customFrameControls, 0, frameColumn);
+            _gridProgress.Add(_customFrameControls, CUSTOM_TRANSPORT_ROW, frameColumn);
             previousType = SeVideoControlsItemType.Play;
         }
 '@
+$text = $text.Replace('CUSTOM_TRANSPORT_ROW', [string]$transportRow)
 $text = ExactVideo $text "                if (control == null)`n" @'
                 if (item.Type == SeVideoControlsItemType.Play && !item.IsVisible)
                 {
@@ -71,13 +73,14 @@ $text = ExactVideo $text "                if (control == null)`n" @'
 
                 if (control == null)
 '@ + "`n"
-$text = ExactVideo $text '                _gridProgress.Add(control, 0, column);' @'
-                _gridProgress.Add(control, 0, column);
+$needle = "                _gridProgress.Add(control, $transportRow, column);"
+$text = ExactVideo $text $needle @"
+$needle
                 if (item.Type == SeVideoControlsItemType.Play)
                 {
                     AddCustomFrameControls(ref previousType);
                 }
-'@
+"@
 Set-Content $path $text -Encoding utf8
 $path = 'src/ui/Features/Main/Layout/InitVideoPlayer.cs'
 $text = (Get-Content $path -Raw).Replace("`r`n", "`n")
@@ -133,6 +136,9 @@ $needle = "    private async Task<bool> HasChangesContinue()`n    {"
 if (-not $text.Contains($needle)) { throw 'Document switch guard anchor changed.' }
 $text = $text.Replace($needle, $needle + "`n        if (!SaveOstBeforeClosing()) return false;")
 $needle = "    private void ResetSubtitle(SubtitleFormat? format = null)`n    {"
+if (-not $text.Contains($needle)) {
+    $needle = "    private void ResetSubtitle(SubtitleFormat? format = null, bool keepVideo = false)`n    {"
+}
 if (-not $text.Contains($needle)) { throw 'New document anchor changed.' }
 $text = $text.Replace($needle, $needle + "`n        NewOstDocument();")
 Set-Content $path $text -Encoding utf8
@@ -165,6 +171,17 @@ foreach ($patch in $historyPatches) {
     $text = $text.Replace($patch.Anchor, $patch.Anchor + "`n" + $patch.After)
     Set-Content $patch.Path $text -Encoding utf8
 }
+
+# A slightly misplaced caret must not strand the last letter in the next cue.
+$path = 'src/ui/Features/Main/MainViewModel.cs'
+$text = Get-Content $path -Raw
+$needle = '        var textIndex = atTextBoxPosition && !originalHasFocus ? EditTextBox.SelectionStart : -1;'
+if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'Caret split anchor changed upstream.' }
+$text = $text.Replace($needle, '        var textIndex = atTextBoxPosition && !originalHasFocus ? KeepFinalLetterInCaretSplit(s.Text, EditTextBox.SelectionStart) : -1;')
+$needle = '        var originalSplit = GetOriginalSplit(s, language, originalHasFocus ? EditTextBoxOriginal.SelectionStart : -1);'
+if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'Original caret split anchor changed upstream.' }
+$text = $text.Replace($needle, '        var originalSplit = GetOriginalSplit(s, language, originalHasFocus ? KeepFinalLetterInCaretSplit(s.OriginalText, EditTextBoxOriginal.SelectionStart) : -1);')
+Set-Content $path $text -Encoding utf8
 
 # A display-only marker shares the existing number column, preserving saved widths/order.
 $path = 'src/ui/Features/Main/SubtitleLineViewModel.cs'
@@ -335,6 +352,9 @@ $text = Get-Content $path -Raw
 $text = $text.Replace('new Binding(nameof(SubtitleLineViewModel.IsHidden)) { Converter = inverseBooleanConverter }', 'new Binding(nameof(SubtitleLineViewModel.IsCustomRowHidden)) { Converter = inverseBooleanConverter }')
 # A live diagnostic between the text header and the editor.
 $needle = '        textEditGrid.Add(buttonPanel, 1, 2);'
+if (-not $text.Contains($needle)) {
+    $needle = '        textEditGrid.Add(new Border { Child = buttonPanel, Margin = new Thickness(6, 3, 3, 3) }, 1, 2);'
+}
 if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'Selected subtitle QC display anchor changed.' }
 $text = $text.Replace($needle, $needle + @'
 
@@ -508,7 +528,13 @@ $text = (Get-Content $path -Raw).Replace("`r`n", "`n")
 $needle = "        menu.DataContext = vm;`n        menu.Items.Clear();"
 if (([regex]::Matches($text, [regex]::Escape($needle))).Count -ne 1) { throw 'Main menu anchor changed.' }
 $frameAnchor = "        menu.Items.Add(new MenuItem`n        {`n            Header = l.Synchronization,"
+if (-not $text.Contains($frameAnchor)) {
+    $frameAnchor = "        menu.Items.Add(new MenuItem`n        {`n            Name = nameof(l.Synchronization),`n            Header = l.Synchronization,"
+}
 $projectAnchor = "        menu.Items.Add(new MenuItem`n        {`n            Header = l.Options,"
+if (-not $text.Contains($projectAnchor)) {
+    $projectAnchor = "        menu.Items.Add(new MenuItem`n        {`n            Name = nameof(l.Options),`n            Header = l.Options,"
+}
 foreach ($anchor in @($frameAnchor, $projectAnchor)) {
     if (([regex]::Matches($text, [regex]::Escape($anchor))).Count -ne 1) { throw 'Custom menu placement anchor changed.' }
 }
@@ -535,10 +561,9 @@ function ReplaceSettingsAnchor([string]$needle, [string]$replacement) {
     if (([regex]::Matches($script:text, [regex]::Escape($needle))).Count -ne 1) { throw "Player settings anchor changed: $needle" }
     $script:text = $script:text.Replace($needle, $replacement)
 }
-ReplaceSettingsAnchor '        var oldSettngsSerialized = SettingsChangeSnapshot.Take();' @'
-        var oldSettngsSerialized = SettingsChangeSnapshot.Take();
-        _customPlayerSettingsBaseline = oldSettngsSerialized;
-'@
+$baselineVariable = if ($text.Contains('var oldSettingsSerialized = SettingsChangeSnapshot.Take();')) { 'oldSettingsSerialized' } else { 'oldSettngsSerialized' }
+$baselineAnchor = "        var ${baselineVariable} = SettingsChangeSnapshot.Take();"
+ReplaceSettingsAnchor $baselineAnchor ($baselineAnchor + "`n        _customPlayerSettingsBaseline = ${baselineVariable};")
 $usesSavedLayoutParameter = $text.Contains('    public void ApplySettings(bool useSavedLayoutAndZoom = false)')
 $applySettingsSignature = if ($usesSavedLayoutParameter) { '    public void ApplySettings(bool useSavedLayoutAndZoom = false)' } else { '    public void ApplySettings()' }
 $layoutGuard = if ($usesSavedLayoutParameter) { 'useSavedLayoutAndZoom' } else { '_applyLayoutAndZoomFromSettings' }

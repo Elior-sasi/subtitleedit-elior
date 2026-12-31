@@ -59,16 +59,24 @@ patch('src/libuilogic/AutoTranslate/GeminiTranslate.cs',
 patch('src/ui/Features/Translate/AutoTranslateViewModel.cs',
       '    private async Task<bool> StartTranslation(IAutoTranslator translator)\n    {',
       '    private async Task<bool> StartTranslation(IAutoTranslator translator)\n    {\n        if (!await PrepareCustomGuideTranslation(translator)) return false;')
-patch('src/ui/Features/Translate/AutoTranslateViewModel.cs',
-      '    private void Ok()\n    {\n        OkPressed = true;',
-      '    private async Task Ok()\n    {\n        if (!await ApproveCustomGuideResults()) return;\n        OkPressed = true;')
+translate_vm = 'src/ui/Features/Translate/AutoTranslateViewModel.cs'
+async_ok = '    private async Task Ok()\n    {'
+if async_ok in Path(translate_vm).read_text(encoding='utf-8-sig'):
+    patch(translate_vm, async_ok,
+          async_ok + '\n        if (!await ApproveCustomGuideResults()) return;')
+else:
+    patch('src/ui/Features/Translate/AutoTranslateViewModel.cs',
+          '    private void Ok()\n    {\n        OkPressed = true;',
+          '    private async Task Ok()\n    {\n        if (!await ApproveCustomGuideResults()) return;\n        OkPressed = true;')
 patch('src/ui/Features/Translate/AutoTranslateWindow.cs',
       '        var engineSettings = BuildEngineSettingsStrip(vm);',
       '        var engineSettings = new StackPanel { Children = { BuildEngineSettingsStrip(vm), vm.MakeCustomGuideStrip() } };')
 
 path = Path('src/ui/Features/Main/MainViewModel.cs')
 text = path.read_text(encoding='utf-8-sig')
-for signature in ('    private async Task ShowAutoTranslate()', '    private async Task AutoTranslateSelectedLines(bool autoStart)'):
+dubbing_signature = '    private async Task<string?> AutoTranslateSubtitle(bool forDubbing = false)'
+whole_signature = dubbing_signature if dubbing_signature in text else '    private async Task ShowAutoTranslate()'
+for signature in (whole_signature, '    private async Task AutoTranslateSelectedLines(bool autoStart)'):
     start = text.index(signature)
     end = text.find('    [RelayCommand]', start + len(signature))
     if end == -1:
@@ -78,7 +86,10 @@ for signature in ('    private async Task ShowAutoTranslate()', '    private asy
     if method.count(anchor) != 1:
         raise RuntimeError('Native translate dialog anchor changed')
     method = method.replace(anchor, '        var guideSession = CaptureNativeGuideSession();\n' + anchor)
-    if signature.endswith('ShowAutoTranslate()'):
+    if signature == dubbing_signature:
+        needle = '            vm.Initialize(GetUpdateSubtitle());'
+        replacement = needle + '\n            if (!forDubbing) vm.ConfigureCustomGuide(guideSession.Profile);'
+    elif signature == whole_signature:
         needle = 'vm => { vm.Initialize(GetUpdateSubtitle()); }'
         replacement = 'vm => { vm.Initialize(GetUpdateSubtitle()); vm.ConfigureCustomGuide(guideSession.Profile); }'
     else:
@@ -93,12 +104,13 @@ for signature in ('    private async Task ShowAutoTranslate()', '    private asy
     needle = '        if (!result.OkPressed)'
     if method.count(needle) != 1:
         raise RuntimeError('Native translate apply anchor changed')
+    return_statement = 'return null;' if signature == dubbing_signature else 'return;'
     method = method.replace(needle, '''        if (result.OkPressed && result.HasUsableTranslation && !IsNativeGuideSessionCurrent(guideSession))
         {
             await ShowCustomActionNotice("תרגום אוטומטי", "המסמך או פרטי הפרויקט השתנו בזמן התרגום. התוצאה לא הוחלה; פתח את התרגום מחדש.");
-            return;
+            RETURN_STALE
         }
 
-''' + needle)
+'''.replace('RETURN_STALE', return_statement) + needle)
     text = text[:start] + method + text[end:]
 path.write_text(text, encoding='utf-8-sig')

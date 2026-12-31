@@ -14,6 +14,19 @@ foreach ($edit in $patch.edits) {
         $files[$edit.file] = (Get-Content $edit.file -Raw -Encoding utf8).Replace("`r`n", "`n")
     }
     $text = $files[$edit.file]
+    if ($edit.file.EndsWith('/VideoPlayerControl.cs') -and -not $text.Contains($edit.anchor)) {
+        $oldOpen = 'internal async Task Open(string videoFileName, double startPositionSeconds = 0)'
+        $newOpen = 'internal async Task Open(string videoFileName, double startPositionSeconds = 0, CancellationToken token = default)'
+        if ($edit.anchor.Contains($oldOpen) -and $text.Contains($newOpen)) {
+            $edit.anchor = $edit.anchor.Replace($oldOpen, $newOpen)
+            $edit.text = $edit.text.Replace($oldOpen, $newOpen)
+        }
+        elseif ($edit.mode -eq 'after' -and $edit.anchor.Contains('UpdateVideoFileNameMaxWidth();') -and $edit.text.Contains('done duration=')) {
+            $edit.anchor = "            RefreshVideoFileName();`n        }`n`n        internal Func<string, string>? VideoFileNameSuffix { get; set; }"
+            $edit.text = $edit.anchor.Replace("            RefreshVideoFileName();`n", "            RefreshVideoFileName();`n" + $edit.text)
+            $edit.mode = 'replace'
+        }
+    }
     $count = ([regex]::Matches($text, [regex]::Escape($edit.anchor))).Count
     if ($count -ne 1) { throw "Player diagnostics anchor found $count times in $($edit.file): $($edit.anchor.Split("`n")[0].Trim())" }
     $replacement = switch ($edit.mode) {

@@ -117,7 +117,8 @@ Set-Content $path $text -Encoding utf8
 
 $path = 'src/ui/Features/Main/MainViewModel.cs'
 $text = Get-Content $path -Raw
-$text = Replace-Section $text '    private void StartCheckForUpdates()' '    private void FirstLoad()' @'
+$startupEnd = if ($text.Contains('    private void FirstLoad()')) { '    private void FirstLoad()' } else { '    private void SetSubtitleFormat(SubtitleFormat format)' }
+$text = Replace-Section $text '    private void StartCheckForUpdates()' $startupEnd @'
     private void StartCheckForUpdates()
     {
         if (!Se.Settings.General.CheckForUpdatesOnStartup || UpdateCheckService.IsStoreManagedInstall ||

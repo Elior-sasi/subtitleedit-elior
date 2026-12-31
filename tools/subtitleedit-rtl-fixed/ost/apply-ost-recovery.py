@@ -34,7 +34,7 @@ start = text.index('    internal static void SaveAutoBackup(')
 end = text.index('    public List<string> GetAutoBackupFiles()', start)
 save = text[start:end]
 text = text[:start] + save.replace('internal static void SaveAutoBackup(Subtitle subtitle, SubtitleFormat saveFormat, DateTime now, string? sourceFileName, string suffix)', 'internal static bool SaveAutoBackup(Subtitle subtitle, SubtitleFormat saveFormat, DateTime now, string? sourceFileName, string suffix, string? ost = null)').replace('return;', 'return false;') + text[end:]
-replace('''        try
+old_write = '''        try
         {
             File.WriteAllText(fileName, text);
         }
@@ -42,12 +42,40 @@ replace('''        try
         {
             // ignore - a backup that cannot be written must not disturb editing
         }
-    }''', '''        // A unique recovery pair never replaces a different backup from another window.
+    }'''
+new_write = old_write.replace('File.WriteAllText(fileName, text);', 'WriteBackup(folder, prefix, title, suffix + extension, text);')
+if new_write in text:
+    # Keep upstream's collision-safe naming and original-track behavior for plain backups.
+    write = new_write
+    replacement = '''        if (ost != null)
+        {
+            var uniqueSuffix = "_" + Guid.NewGuid().ToString("N") + suffix + extension;
+            var pairPath = Path.Combine(folder, FileNameLengthHelper.Fit(title, uniqueSuffix + ".ost-recovery", prefix));
+            var fileName = pairPath[..^".ost-recovery".Length];
+            return WriteSubtitleRecoveryPair(fileName, text, ost);
+        }
+
+        try
+        {
+            WriteBackup(folder, prefix, title, suffix + extension, text);
+            return true;
+        }
+        catch
+        {
+            // ignore - a backup that cannot be written must not disturb editing
+            return false;
+        }
+    }'''
+else:
+    write = old_write
+    replacement = '''        // A unique recovery pair never replaces a different backup from another window.
         if (ost != null || File.Exists(fileName) || File.Exists(fileName + ".ost-recovery"))
             fileName = Path.Combine(folder, Path.GetFileNameWithoutExtension(fileName) + "_" +
                 Guid.NewGuid().ToString("N") + Path.GetExtension(fileName));
         return WriteSubtitleRecoveryPair(fileName, text, ost);
-    }
+    }'''
+
+replace(write, replacement + '''
 
     internal static bool WriteSubtitleRecoveryPair(string fileName, string subtitle, string? ost)
     {

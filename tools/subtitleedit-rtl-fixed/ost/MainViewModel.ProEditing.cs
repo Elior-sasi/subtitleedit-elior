@@ -20,6 +20,36 @@ namespace Nikse.SubtitleEdit.Features.Main;
 
 public partial class MainViewModel
 {
+    internal static int KeepFinalLetterInCaretSplit(string? text, int index)
+    {
+        if (text == null || index <= 0 || index >= text.Length || !char.IsLetter(text[index]))
+            return index;
+
+        static bool IsMark(char c) => char.GetUnicodeCategory(c) is
+            System.Globalization.UnicodeCategory.NonSpacingMark or
+            System.Globalization.UnicodeCategory.SpacingCombiningMark or
+            System.Globalization.UnicodeCategory.EnclosingMark;
+
+        var previous = index - 1;
+        while (previous >= 0 && IsMark(text[previous])) previous--;
+        if (previous < 0 || !char.IsLetter(text[previous]))
+            return index;
+        if (text.LastIndexOf('<', index - 1) > text.LastIndexOf('>', index - 1) ||
+            text.LastIndexOf('{', index - 1) > text.LastIndexOf('}', index - 1))
+            return index;
+
+        var end = index + 1;
+        while (end < text.Length && IsMark(text[end])) end++;
+        while (end < text.Length && ".,!?;:…״”)]".Contains(text[end])) end++;
+        if (end == text.Length || !char.IsWhiteSpace(text[end]))
+            return index;
+
+        // Only adjust if the second cue still has content.
+        for (var next = end; next < text.Length; next++)
+            if (!char.IsWhiteSpace(text[next])) return end;
+        return index;
+    }
+
     private void RefreshWaveformSelection(IEnumerable<SubtitleLineViewModel> selected)
     {
         var waveform = AudioVisualizer;

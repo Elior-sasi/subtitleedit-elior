@@ -19,6 +19,40 @@ namespace UITests.Features.Main;
 
 public partial class OstTableTests
 {
+    [Theory]
+    [InlineData("קייס|י\nואת ג׳ו", "קייסי|\nואת ג׳ו")]
+    [InlineData("קייס|י, ואז", "קייסי,| ואז")]
+    [InlineData("שָׁלוֹ|ם\r\nעולם", "שָׁלוֹם|\r\nעולם")]
+    [InlineData("של|וֹם עולם", "של|וֹם עולם")]
+    [InlineData("שלום |עולם", "שלום |עולם")]
+    [InlineData("<font face=\"Fo|o Bar\">דוגמה</font>", "<font face=\"Fo|o Bar\">דוגמה</font>")]
+    [InlineData("קייס|י", "קייס|י")]
+    public void CaretSplitOnlyMovesPastALoneFinalLetter(string input, string expected)
+    {
+        var caret = input.IndexOf('|');
+        var text = input.Remove(caret, 1);
+        Assert.Equal(expected, text.Insert(MainViewModel.KeepFinalLetterInCaretSplit(text, caret), "|"));
+    }
+
+    [AvaloniaFact]
+    public void NativeCaretSplitKeepsTheFinalYodWithCasey()
+    {
+        var (window, vm) = ProEditor();
+        try
+        {
+            const string first = "אני אוהבת לגייס את קייסי";
+            const string second = "ואת ג׳ו לפגישות העיצוב שלי";
+            var row = ProRow(1, 1, 5, first + Environment.NewLine + second);
+            vm.Subtitles.Add(row);
+            ProSelect(vm, row);
+            vm.EditTextBox.SelectionStart = first.Length - 1;
+            vm.EditTextBox.SelectionEnd = first.Length - 1;
+            vm.SplitAtTextBoxCursorPositionCommand.Execute(null);
+            Assert.Equal(new[] { first, second }, vm.Subtitles.Select(r => r.Text));
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaFact]
     public void CustomRulesApplyKeepsExistingPlayerAndMainMenuOrder()
     {

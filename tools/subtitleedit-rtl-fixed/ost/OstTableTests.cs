@@ -39,7 +39,10 @@ public partial class OstTableTests
 
             second.Text = "שנייה ערוכה";
             vm.SubtitleGrid.SelectionMode = SelectionMode.Multiple;
-            ProSelect(vm, first, second, third);
+            Call(vm, "SelectGridRange", 0, 2, 0);
+            Dispatcher.UIThread.RunJobs();
+            Nikse.SubtitleEdit.Logic.TableViewExtras.SyncSelectedItemsWithSelection(vm.SubtitleGrid);
+            Assert.Equal(3, vm.SubtitleGridSelectedItems.Count);
             vm.ShowOstTableCommand.Execute(null);
             Assert.Equal(3, entries.Count);
             Assert.All(vm.Subtitles, row => Assert.True(row.IsInOst));
@@ -59,7 +62,10 @@ public partial class OstTableTests
             vm.RedoCommand.Execute(null);
             Assert.Equal(3, entries.Count);
 
-            ProSelect(vm, vm.Subtitles.ToArray());
+            Call(vm, "SelectGridRange", 0, 2, 0);
+            Dispatcher.UIThread.RunJobs();
+            Nikse.SubtitleEdit.Logic.TableViewExtras.SyncSelectedItemsWithSelection(vm.SubtitleGrid);
+            Assert.Equal(3, vm.SubtitleGridSelectedItems.Count);
             vm.ShowOstTableCommand.Execute(null);
             Assert.Empty(entries);
             vm.UndoCommand.Execute(null);
